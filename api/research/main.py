@@ -12,10 +12,11 @@ from sqlalchemy.orm import Session
 
 from .document_api import register_document_routes
 from .evidence_api import register_evidence_routes
+from .search_api import register_search_routes
 from .models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 from .sources import Crossref, SourceError, load_manifest
 
-api = FastAPI(title="Research Intelligence", version="0.4.0", docs_url=None, redoc_url=None)
+api = FastAPI(title="Research Intelligence", version="0.5.0", docs_url=None, redoc_url=None)
 app = api
 owner_secret = os.environ["RESEARCH_OWNER_SECRET"]
 if len(owner_secret) < 32:
@@ -138,9 +139,7 @@ def evidence_source_events(db, publication_id):
     return observation_events(publication_observations(db, publication_id))
 
 
-def paper_view(db, item):
-    publication = db.get(Publication, item.publication_id)
-    rows = publication_observations(db, publication.id)
+def canonical_metadata(rows):
     current = {}
     for row in rows:
         current.setdefault((row.provider, row.provider_id), row)
@@ -152,6 +151,13 @@ def paper_view(db, item):
             if row.provider != "crossref_updates" and path not in fields and value not in (None, "", [], {}):
                 fields[path] = value
                 provenance[path] = {"provider": row.provider, "provider_id": row.provider_id, "path": path}
+    return fields, provenance, preferred
+
+
+def paper_view(db, item):
+    publication = db.get(Publication, item.publication_id)
+    rows = publication_observations(db, publication.id)
+    fields, provenance, preferred = canonical_metadata(rows)
     flags = observation_events(preferred)
     return {
         "id": item.publication_id, "doi": publication.doi, "kind": publication.kind,
@@ -191,7 +197,7 @@ def lock_identity(db, identity):
 @api.get("/v1/health")
 def health(db: DB):
     db.execute(text("SELECT 1"))
-    return {"status": "ready", "phase": 4}
+    return {"status": "ready", "phase": 5}
 
 
 @api.post("/v1/session")
@@ -387,3 +393,4 @@ def add_to_list(project_id: str, list_id: str, paper_id: str, actor: Owner, db: 
 
 register_document_routes(api, session, owner, scoped_project, library_item, lock_identity)
 register_evidence_routes(api, session, owner, scoped_project, lock_identity, evidence_source_events)
+register_search_routes(api, session, owner, scoped_project, canonical_metadata, observation_events)

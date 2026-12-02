@@ -5,7 +5,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from .document_models import Document, Page, ParseRun, Passage
-from .document_api import READABLE_STATES
+from .document_api import PROCESSING_RIGHTS, READABLE_STATES
 from .evidence import (
     ENGINE, MAX_INPUT, SCHEMA, FieldName, ReviewInput, anchor, extract_proposals, fingerprint,
     source_snapshot, validate_review, verify_anchor,
@@ -39,7 +39,7 @@ def extraction_view(db, record, stale, notice_count, retracted):
 def current_parse(db, document):
     return db.scalar(select(ParseRun.id).join(Document, Document.id == ParseRun.document_id).where(
         Document.project_id == document.project_id, Document.publication_id == document.publication_id,
-        ParseRun.state.in_(READABLE_STATES),
+        ParseRun.state.in_(READABLE_STATES), Document.rights_basis.in_(PROCESSING_RIGHTS),
     ).order_by(Document.created_at.desc(), Document.id.desc(),
                ParseRun.created_at.desc(), ParseRun.id.desc()).limit(1))
 
@@ -53,7 +53,7 @@ def register_evidence_routes(api, session_dependency, owner_dependency, project_
         project_scope(db, project_id, actor)
         result = db.execute(select(Document, ParseRun).join(ParseRun, ParseRun.document_id == Document.id).where(
             Document.id == document_id, Document.project_id == project_id, Document.publication_id == paper_id,
-            ParseRun.id == run_id, ParseRun.state.in_(READABLE_STATES),
+            ParseRun.id == run_id, ParseRun.state.in_(READABLE_STATES), Document.rights_basis.in_(PROCESSING_RIGHTS),
         )).one_or_none()
         if result is None:
             raise HTTPException(404, "readable_run_missing")

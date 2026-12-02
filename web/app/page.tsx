@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import DocumentReader, { type Anchor, readAnchor } from "./document-reader";
+import ProjectResearch from "./project-research";
 
 type Project = { id: string; name: string; question: string; criteria: string };
 type Fields = {
@@ -260,6 +261,7 @@ function Workspace({ project, saveProject, anchor }: {
       </details>
     </div>
     {message && <p role={message.error ? "alert" : "status"} className="message">{message.text}</p>}
+    <ProjectResearch project={project.id} lists={lists} />
     <div className="grid">
       <section className="panel" aria-busy={busy}>
         <h2>Discover papers</h2>

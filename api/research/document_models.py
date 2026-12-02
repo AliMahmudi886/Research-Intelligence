@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .models import Base, new_id, utc_now
@@ -59,6 +59,7 @@ class Passage(Base):
     __table_args__ = (
         ForeignKeyConstraint(["run_id", "page_number"], ["document_pages.run_id", "document_pages.number"], ondelete="CASCADE"),
         UniqueConstraint("run_id", "page_number", "start"),
+        Index("ix_document_passages_english", text("to_tsvector('english'::regconfig, excerpt)"), postgresql_using="gin"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

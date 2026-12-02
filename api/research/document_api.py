@@ -22,6 +22,7 @@ MAX_PROJECT_BYTES = 1024 * 1024 * 1024
 MAX_RUNS_PER_DOCUMENT = 5
 ACTIVE_STATES = {"queued", "processing"}
 READABLE_STATES = {"ready", "partial"}
+PROCESSING_RIGHTS = {"user_attested_processing"}
 
 
 class AnnotationInput(BaseModel):
@@ -74,7 +75,8 @@ def register_document_routes(api, session_dependency, owner_dependency, project_
     def readable_run(db, actor, project_id, paper_id, document_id, run_id):
         document = scoped_document(db, actor, project_id, paper_id, document_id)
         run = db.get(ParseRun, run_id)
-        if run is None or run.document_id != document.id or run.state not in READABLE_STATES:
+        if (document.rights_basis not in PROCESSING_RIGHTS or run is None
+                or run.document_id != document.id or run.state not in READABLE_STATES):
             raise HTTPException(404, "readable_run_missing")
         return run
 
@@ -173,6 +175,8 @@ def register_document_routes(api, session_dependency, owner_dependency, project_
     @api.post(prefix + "/{document_id}/runs", status_code=202)
     def reprocess_document(project_id: str, paper_id: str, document_id: str, actor: Owner, db: DB):
         document = scoped_document(db, actor, project_id, paper_id, document_id)
+        if document.rights_basis not in PROCESSING_RIGHTS:
+            raise HTTPException(404, "document_missing")
         lock(db, f"parse-document:{document_id}")
         runs = db.scalars(select(ParseRun).where(ParseRun.document_id == document.id)
                          .order_by(ParseRun.created_at.desc())).all()

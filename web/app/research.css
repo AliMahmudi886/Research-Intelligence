@@ -1,0 +1,10 @@
+.project-research { margin-bottom: 1rem; }
+.research-filters, .research-results { display: grid; gap: .75rem; }
+.research-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.project-research details .research-filters { margin-top: .5rem; }
+.research-results { margin-top: 1rem; }
+.research-results h3, .research-results h4, .research-scope p { margin: 0; }
+.research-hits { padding-inline-start: 1.5rem; }
+.research-hits li { border-top: 1px solid var(--line); padding-block: .65rem; overflow-wrap: anywhere; }
+.research-hits blockquote { margin-inline: 0; border-inline-start: 2px solid var(--accent); padding-inline-start: .7rem; }
+.research-results details p { overflow-wrap: anywhere; }
