@@ -1,0 +1,9 @@
+.opportunity-panel > .actions { margin-bottom: .75rem; }
+.opportunity-form, .opportunity-detail { display: grid; gap: .75rem; margin-block: .8rem; }
+.opportunity-panel fieldset { display: grid; gap: .6rem; min-width: 0; border: 1px solid var(--line); }
+.opportunity-panel fieldset button { justify-self: start; }
+.opportunity-detail dl { margin: 0; display: grid; gap: .6rem; }
+.opportunity-detail dt { font-weight: 680; }
+.opportunity-detail dd { margin-inline: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.opportunity-detail p, .opportunity-detail li { overflow-wrap: anywhere; }
+.prior-log { border-top: 1px solid var(--line); padding-block: .65rem; }
