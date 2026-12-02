@@ -1,6 +1,6 @@
 # Research Intelligence
 
-Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 5 build supports the project library, authorized PDF reading, reviewed structured evidence, local passage search and extractive answers. Cross-paper comparisons and approved exports have their own implementation gates.
+Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 6 build supports the project library, authorized PDF reading, reviewed structured evidence, local passage search, extractive answers, pairwise comparison and a bounded evidence graph. Opportunity discovery and approved exports have their own implementation gates.
 
 ## Run locally
 
@@ -26,7 +26,9 @@ Under **Scientific evidence** in the PDF reader, generate proposals for the curr
 
 Use **Search project evidence** for text in the current project. **Search passages** accepts keywords or an exact phrase. **Ask from sources** accepts one short question per line and shows matching, cited passages and parts with insufficient evidence. The reading-list and year filters set the search scope. Run traces retain scope and passage IDs.
 
-The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
+Use **Compare reviewed papers** to inspect two papers and save a comparability decision with source passages. **Explore evidence relationships** shows citation paths, chronology and relationships with provenance. For papers saved in earlier versions, **Check Crossref** refreshes deposited citation metadata where Crossref has it.
+
+The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
 
 ## Development verification
 

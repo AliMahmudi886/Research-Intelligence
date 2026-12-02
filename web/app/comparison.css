@@ -1,0 +1,12 @@
+.comparison-panel { margin-bottom: 1rem; }
+.comparison-panel h3 { margin-top: 1rem; }
+.matrix-scroll { overflow-x: auto; margin-block: .75rem; }
+.matrix-scroll table { border-collapse: collapse; width: 100%; min-width: 32rem; table-layout: fixed; }
+.matrix-scroll th, .matrix-scroll td { text-align: left; vertical-align: top; border: 1px solid var(--line); padding: .55rem; overflow-wrap: anywhere; }
+.matrix-scroll th:first-child { width: 20%; }
+.comparison-sources, .graph-edges { list-style: none; padding: 0; }
+.comparison-sources li { margin-block: .4rem; overflow-wrap: anywhere; }
+.comparison-sources small, .matrix-scroll small { display: block; color: var(--muted); }
+.comparison-form fieldset { display: grid; gap: .6rem; min-width: 0; border: 1px solid var(--line); }
+.graph-edges li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; border-top: 1px solid var(--line); padding-block: .65rem; overflow-wrap: anywhere; }
+.graph-edges li > details { width: 100%; }

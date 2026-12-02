@@ -51,12 +51,24 @@ def source_link(value):
     return None
 
 
+def crossref_metadata(raw):
+    paths = ("DOI", "title", "author", "published", "container-title", "type", "relation", "update-to", "license", "URL")
+    fields = {path: raw[path] for path in paths if path in raw}
+    references = raw.get("reference")
+    if isinstance(references, list):
+        fields["reference"] = [{"DOI": row["DOI"]} for row in references[:300]
+                               if isinstance(row, dict) and isinstance(row.get("DOI"), str) and len(row["DOI"]) <= 512][:100]
+    topics = raw.get("subject")
+    if isinstance(topics, list):
+        fields["subject"] = [item[:500] for item in topics[:50] if isinstance(item, str)]
+    return fields
+
+
 def normalize_crossref(raw):
     doi = normalize_doi(raw["DOI"])
     types = ("journal-article", "proceedings-article", "posted-content", "book-chapter", "report")
     kind = raw.get("type") if raw.get("type") in types else "other"
-    paths = ("DOI", "title", "author", "published", "container-title", "type", "relation", "update-to", "license")
-    fields = {path: raw[path] for path in paths if path in raw}
+    fields = crossref_metadata(raw)
     # Abstracts and document bytes have independent rights and are excluded from this metadata cache.
     fields["URL"] = source_link(raw.get("URL"))
     return Record(provider="crossref", provider_id=doi, doi=doi, kind=kind, fields=fields)
@@ -114,15 +126,12 @@ class Crossref:
             result = message, utc_now()
             cursor_ttl = 180 if "cursor" in params else self.ttl
             # Keep cached response bodies to the metadata fields this adapter uses.
-            allowed = {"DOI", "title", "author", "published", "container-title", "type",
-                       "relation", "update-to", "license", "URL"}
             if isinstance(message.get("items"), list):
                 message = {"items": [
-                    {k: v for k, v in item.items() if k in allowed} if isinstance(item, dict) else item
-                    for item in message["items"]
+                    crossref_metadata(item) if isinstance(item, dict) else item for item in message["items"]
                 ], "next-cursor": message.get("next-cursor")}
             elif "DOI" in message:
-                message = {k: v for k, v in message.items() if k in allowed}
+                message = crossref_metadata(message)
             result = message, result[1]
             self.store(key, now + cursor_ttl, result)
             return result
