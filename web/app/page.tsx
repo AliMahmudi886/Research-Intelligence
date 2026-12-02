@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import DocumentReader, { type Anchor, readAnchor } from "./document-reader";
 import ProjectResearch from "./project-research";
 import ComparisonWorkspace from "./comparison-workspace";
@@ -25,6 +25,30 @@ type Paper = {
 type ReadingList = { id: string; name: string; papers: string[] };
 type SearchPage = { items: Candidate[]; next_cursor: string | null; status: string };
 type Message = { text: string; error?: boolean };
+const sections = [
+  { id: "search", label: "Evidence search", icon: "search" },
+  { id: "library", label: "Paper library", icon: "library" },
+  { id: "compare", label: "Compare & explore", icon: "compare" },
+  { id: "notes", label: "Notes & review", icon: "notes" },
+  { id: "opportunities", label: "Opportunities", icon: "idea" },
+] as const;
+type Section = typeof sections[number]["id"];
+type Icon = typeof sections[number]["icon"] | "brand" | "arrow" | "back";
+
+function Glyph({ icon }: { icon: Icon }) {
+  const paths: Record<Icon, string> = {
+    brand: "M5 4h9l5 5v11H5z M14 4v5h5 M8 13h8 M8 16h6",
+    search: "M21 21l-4.3-4.3 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+    library: "M4 5h4v14H4z M11 5h4v14h-4z M17 6l3-1 4 13-3 1z",
+    compare: "M9 5H3v6 M3 5l7 7 M15 19h6v-6 M21 19l-7-7",
+    notes: "M15 4H5v16h14v-7 M12 14l1-4 6-6 3 3-6 6z",
+    idea: "M9 18h6 M10 22h4 M8 15c0-2-3-3-3-7a7 7 0 0 1 14 0c0 4-3 5-3 7",
+    arrow: "M5 12h14 m-6-6 6 6-6 6",
+    back: "M19 12H5 m6-6-6 6 6 6",
+  };
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"
+    strokeLinejoin="round" aria-hidden="true"><path d={paths[icon]} /></svg>;
+}
 
 class RequestFailure extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -84,6 +108,12 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    function restoreProject() {
+      const requested = readAnchor();
+      setAnchor(requested);
+      if (requested) setProjectId(requested.project);
+    }
+    window.addEventListener("popstate", restoreProject);
     const requested = readAnchor();
     setAnchor(requested);
     request<Project[]>("/projects").then(rows => {
@@ -94,6 +124,7 @@ export default function Home() {
       if (!(error instanceof RequestFailure && error.status === 401)) setMessage(notice(error));
       setProjects([]);
     });
+    return () => window.removeEventListener("popstate", restoreProject);
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -107,7 +138,9 @@ export default function Home() {
       form.reset();
       const rows = await request<Project[]>("/projects");
       setProjects(rows);
-      setProjectId(rows.find(row => row.id === anchor?.project)?.id || rows[0]?.id || "");
+      const requested = readAnchor();
+      setAnchor(requested);
+      setProjectId(rows.find(row => row.id === requested?.project)?.id || rows[0]?.id || "");
       setAuthenticated(true);
     } catch (error) { setMessage(notice(error)); }
     finally { setBusy(false); }
@@ -131,36 +164,42 @@ export default function Home() {
     setProjectId(updated.id);
   }
 
+  function switchProject(id: string) {
+    window.history.replaceState(null, "", "/");
+    setAnchor(undefined);
+    setProjectId(id);
+  }
+
   const project = projects?.find(item => item.id === projectId);
 
   return <>
     <a className="skip" href="#content">Skip to content</a>
     <header className="top"><div className="shell">
-      <a className="brand" href="/">Research Intelligence</a>
-      {authenticated && <button className="outline" disabled={busy} onClick={signOut}>Sign out</button>}
+      <a className="brand" href="/"><span className="brand-mark"><Glyph icon="brand" /></span>Research Intelligence</a>
+      {authenticated && <div className="account-controls">
+        <label className="project-switcher">Project<select aria-label="Project" value={projectId}
+          onChange={event => switchProject(event.target.value)}>
+          <option value="">New project</option>
+          {projects?.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+        </select></label>
+        <button className="outline sign-out" disabled={busy} onClick={signOut}>Sign out</button>
+      </div>}
     </div></header>
     <main id="content" className="shell">
       {message && <p role={message.error ? "alert" : "status"} className="message">{message.text}</p>}
       {projects === null ? <p role="status">Loading workspace…</p> : !authenticated ?
         <section className="panel sign-in">
+          <span className="brand-mark"><Glyph icon="brand" /></span>
           <h1>Open your workspace</h1>
+          <p>Enter the owner secret for this local workspace.</p>
           <form onSubmit={signIn}>
             <label>Local owner secret<input name="secret" type="password" autoComplete="current-password" maxLength={512} required /></label>
             <button disabled={busy}>Sign in</button>
           </form>
         </section> :
-        <>
-          <div className="workspace-head">
-            <h1>Research workspace</h1>
-            <label>Project<select aria-label="Project" value={projectId} onChange={event => setProjectId(event.target.value)}>
-              <option value="">New project</option>
-              {projects.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
-            </select></label>
-          </div>
-          {project ? <Workspace key={project.id} project={project} saveProject={saveProject}
-            anchor={anchor?.project === project.id ? anchor : undefined} /> :
-            <section className="panel"><h2>Create a research project</h2><ProjectForm save={saveProject} /></section>}
-        </>}
+        project ? <Workspace key={project.id} project={project} saveProject={saveProject}
+          anchor={anchor?.project === project.id ? anchor : undefined} /> :
+          <section className="panel sign-in"><h1>Create a research project</h1><ProjectForm save={saveProject} /></section>}
     </main>
   </>;
 }
@@ -197,7 +236,47 @@ function Workspace({ project, saveProject, anchor }: {
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [lists, setLists] = useState<ReadingList[]>([]);
   const [selectedList, setSelectedList] = useState("");
-  const [readerPaper, setReaderPaper] = useState(anchor?.paper || "");
+  const [reader, setReader] = useState<{ paper: string; anchor?: Anchor } | undefined>(
+    anchor ? { paper: anchor.paper, anchor } : undefined,
+  );
+  const [section, setSection] = useState<Section>("search");
+  const readerHeading = useRef<HTMLHeadingElement>(null);
+
+
+  useEffect(() => {
+    function restoreReader() {
+      const restored = readAnchor();
+      const state = window.history.state;
+      setReader(restored?.project === project.id ? { paper: restored.paper, anchor: restored } :
+        state?.researchProject === project.id && typeof state.researchPaper === "string" ? { paper: state.researchPaper } : undefined);
+    }
+    window.addEventListener("popstate", restoreReader);
+    return () => window.removeEventListener("popstate", restoreReader);
+  }, [project.id]);
+
+  useEffect(() => {
+    if (reader) readerHeading.current?.focus({ preventScroll: true });
+  }, [reader]);
+
+  function openReader(paper: string, citation?: Anchor) {
+    window.history.pushState({ researchProject: project.id, researchPaper: paper }, "",
+      citation ? "/?" + new URLSearchParams(citation) : "/");
+    setReader({ paper, anchor: citation });
+    window.scrollTo(0, 0);
+  }
+
+  function closeReader() {
+    if (window.history.state?.researchProject === project.id) window.history.back();
+    else if (readAnchor()) window.history.replaceState(null, "", "/");
+    setReader(undefined);
+    window.scrollTo(0, 0);
+  }
+
+  function navigate(next: Section) {
+    if (reader) closeReader();
+    setSection(next);
+    window.scrollTo(0, 0);
+  }
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
   const [mode, setMode] = useState("search");
@@ -256,22 +335,68 @@ function Workspace({ project, saveProject, anchor }: {
   const shown = papers?.filter(paper => !selectedList || lists.find(list => list.id === selectedList)?.papers.includes(paper.id))
     .sort((a, b) => Number(b.bookmarked) - Number(a.bookmarked));
 
-  return <>
-    <div className="project-summary">
-      <h2>{project.name}</h2><p>{project.question}</p>
-      <details><summary>Inclusion criteria and project settings</summary>
+  const activePapers = (papers || []).filter(paper => paper.screening !== "excluded")
+    .map(paper => ({ id: paper.id, label: title(paper.fields) }));
+  const currentPaper = papers?.find(paper => paper.id === reader?.paper);
+  const demo = papers?.some(paper => paper.sources.some(source => source.provider === "demo_fixture")) ?? false;
+  const currentSection = sections.find(item => item.id === section);
+
+  return <div className="workspace">
+    <aside className="workspace-rail">
+      <p className="rail-caption">Workspace</p>
+      <nav aria-label="Workspace sections">
+        {sections.map(item => <button key={item.id} type="button" className="nav-item"
+          aria-current={(reader ? item.id === "library" : section === item.id) ? "page" : undefined}
+          onClick={() => navigate(item.id)}>
+          <Glyph icon={item.icon} /><span>{item.label}</span>
+        </button>)}
+      </nav>
+      <details className="rail-settings"><summary>Project settings</summary>
         <ProjectForm project={project} save={saveProject} />
       </details>
-    </div>
-    {message && <p role={message.error ? "alert" : "status"} className="message">{message.text}</p>}
-    <ProjectResearch project={project.id} lists={lists} />
-    <ComparisonWorkspace project={project.id} papers={(papers || []).filter(paper => paper.screening !== "excluded")
-      .map(paper => ({ id: paper.id, label: title(paper.fields) }))} />
-    <Opportunities project={project.id} papers={(papers || []).filter(paper => paper.screening !== "excluded")
-      .map(paper => ({ id: paper.id, label: title(paper.fields) }))} />
-    <LiteratureWorkspace project={project.id} papers={(papers || []).filter(paper => paper.screening !== "excluded")
-      .map(paper => ({ id: paper.id, label: title(paper.fields) }))} />
-    <div className="grid">
+    </aside>
+    <div className="workspace-main">
+      {message && <p role={message.error ? "alert" : "status"} className="message">{message.text}</p>}
+      <div hidden={!!reader || section !== "search"}>
+        <header className="project-summary">
+          <div className="hero-copy">
+            {demo && <span className="demo-label">Synthetic demo</span>}
+            <h1>{demo ? project.name.replace(/ \(synthetic demo\)$/, "") : project.name}</h1>
+            <p>{project.question}</p>
+          </div>
+        </header>
+        <div className="evidence-dashboard">
+          <ProjectResearch project={project.id} lists={lists} demo={demo}
+            onOpenCitation={citation => openReader(citation.paper, citation)} />
+          <aside className="panel library-preview" aria-label="Project papers">
+            <div className="section-icon"><Glyph icon="library" /></div>
+            <h2>Project papers</h2>
+            <p className="muted">{papers ? `${papers.length} saved ${papers.length === 1 ? "paper" : "papers"}` : "Loading library…"}</p>
+            {shown?.length ? <ul>
+              {shown.slice(0, 3).map(paper => <li key={paper.id}>
+                <button type="button" onClick={() => openReader(paper.id)}>
+                  <span>{title(paper.fields)}</span><Glyph icon="arrow" />
+                </button>
+              </li>)}
+            </ul> : null}
+            <button type="button" className="outline" onClick={() => navigate("library")}>Browse library</button>
+          </aside>
+        </div>
+      </div>
+      {!reader && section !== "search" && <div className="section-heading">
+        <span className="section-icon">{currentSection && <Glyph icon={currentSection.icon} />}</span>
+        <h1>{currentSection?.label}</h1>
+      </div>}
+      <div className="section-stack" hidden={!!reader || section !== "compare"}>
+        <ComparisonWorkspace project={project.id} papers={activePapers} />
+      </div>
+      <div className="section-stack" hidden={!!reader || section !== "opportunities"}>
+        <Opportunities project={project.id} papers={activePapers} />
+      </div>
+      <div className="section-stack" hidden={!!reader || section !== "notes"}>
+        <LiteratureWorkspace project={project.id} papers={activePapers} />
+      </div>
+      <div className="grid library-grid" hidden={!!reader || section !== "library"}>
       <section className="panel" aria-busy={busy}>
         <h2>Discover papers</h2>
         <form onSubmit={discover}>
@@ -303,8 +428,8 @@ function Workspace({ project, saveProject, anchor }: {
         </li>)}</ul>}
         {cursor && <button className="outline" disabled={busy} onClick={() => nextPage(cursor)}>Load more</button>}
       </section>
-      <section className="panel" aria-busy={busy}>
-        <h2>Paper library</h2>
+      <section className="panel library-panel" aria-busy={busy}>
+        <h2>Saved papers</h2>
         <form className="inline" onSubmit={event => {
           event.preventDefault();
           const form = event.currentTarget;
@@ -330,8 +455,9 @@ function Workspace({ project, saveProject, anchor }: {
             {(paper.doi || safeLink(paper.fields.URL)) && <a className="paper-link"
               href={paper.doi ? "https://doi.org/" + encodeURI(paper.doi).replace(/[?#]/g, c => encodeURIComponent(c)) :
                 safeLink(paper.fields.URL)} target="_blank" rel="noreferrer">Open publication ↗</a>}
-            <p className="muted">{paper.source_update_events.length ?
-              "Source update reported. Inspect the event before using this record." : "No update reported in saved source observations."}</p>
+            {paper.source_update_events.length > 0 && <p className="message">Source update reported. Inspect the event before using this record.</p>}
+            <button type="button" className="reader-toggle" onClick={() => openReader(paper.id)}>Open PDF reader</button>
+            <details><summary>Paper settings</summary>
             <div className="actions">
               <button className="outline" disabled={busy} aria-pressed={paper.bookmarked}
                 onClick={() => action(async () => upsert(await request<Paper>(base + "/papers/" + paper.id, "PATCH",
@@ -361,16 +487,21 @@ function Workspace({ project, saveProject, anchor }: {
             <details><summary>Source records and rights</summary>
               <p>Access: metadata and publication link only.</p>
               <pre>{JSON.stringify({ provenance: paper.provenance, records: paper.sources, updates: paper.source_update_events }, null, 2)}</pre>
-            </details>
-            <button type="button" className="outline reader-toggle" aria-expanded={readerPaper === paper.id}
-              onClick={() => setReaderPaper(readerPaper === paper.id ? "" : paper.id)}>
-              {readerPaper === paper.id ? "Close PDF reader" : "Open PDF reader"}
-            </button>
-            {readerPaper === paper.id && <DocumentReader project={project.id} paper={paper.id}
-              anchor={anchor?.paper === paper.id ? anchor : undefined}
-              sourceRevision={JSON.stringify(paper.source_update_events)} />}
+            </details></details>
           </li>)}</ul>}
       </section>
+      </div>
+      {reader && <section className="reader-workspace">
+        <button className="back-button outline" type="button" onClick={closeReader}>
+          <Glyph icon="back" /> Back to {section === "library" ? "paper library" : "evidence search"}
+        </button>
+        <header className="section-heading">
+          <span className="section-icon"><Glyph icon="brand" /></span>
+          <h1 tabIndex={-1} ref={readerHeading}>{currentPaper ? title(currentPaper.fields) : "PDF reader"}</h1>
+        </header>
+        <DocumentReader key={reader.paper + (reader.anchor?.passage || "")} project={project.id} paper={reader.paper}
+          anchor={reader.anchor} sourceRevision={JSON.stringify(currentPaper?.source_update_events || [])} />
+      </section>}
     </div>
-  </>;
+  </div>;
 }

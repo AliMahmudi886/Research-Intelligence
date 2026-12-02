@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
+import type { Anchor } from "./document-reader";
 
 type Mode = "search" | "answer";
 type Hit = {
@@ -33,10 +34,8 @@ const reasons: Record<string, string> = {
   no_matches: "No passages matched the terms in the selected scope.",
 };
 
-function passageLink(project: string, hit: Hit) {
-  return "/?" + new URLSearchParams({
-    project, paper: hit.paper_id, document: hit.document_id, run: hit.parse_run_id, passage: hit.passage_id,
-  });
+function passageAnchor(project: string, hit: Hit): Anchor {
+  return { project, paper: hit.paper_id, document: hit.document_id, run: hit.parse_run_id, passage: hit.passage_id };
 }
 
 function publicationLink(hit: Hit) {
@@ -44,8 +43,12 @@ function publicationLink(hit: Hit) {
   return hit.source_url;
 }
 
-export default function ProjectResearch({ project, lists }: { project: string; lists: { id: string; name: string }[] }) {
+export default function ProjectResearch({ project, lists, demo, onOpenCitation }: {
+  project: string; lists: { id: string; name: string }[]; demo: boolean; onOpenCitation: (citation: Anchor) => void;
+}) {
+  const form = useRef<HTMLFormElement>(null);
   const [mode, setMode] = useState<Mode>("search");
+  const [query, setQuery] = useState("");
   const [run, setRun] = useState<ResearchRun>();
   const [submitted, setSubmitted] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -53,9 +56,19 @@ export default function ProjectResearch({ project, lists }: { project: string; l
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const query = String(fields.get("query") || "").trim();
-    const terms = mode === "answer" ? query.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : [query];
+    void runSearch(event.currentTarget, query);
+  }
+
+  function tryExample() {
+    if (!form.current) return;
+    const example = "Mosaic synthetic evaluation corpus";
+    setQuery(example);
+    void runSearch(form.current, example);
+  }
+
+  async function runSearch(searchForm: HTMLFormElement, input: string) {
+    const fields = new FormData(searchForm);
+    const terms = mode === "answer" ? input.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : [input.trim()];
     if (!terms.length || terms.length > 4 || terms.some(term => !term || term.length > 220)) {
       setError("Enter up to four lines of 1–220 characters each.");
       return;
@@ -90,35 +103,43 @@ export default function ProjectResearch({ project, lists }: { project: string; l
 
   return <section className="panel project-research" aria-label="Project research search">
     <h2>Search project evidence</h2>
-    <form onSubmit={submit}>
-      <div className="research-filters">
-        <label>Research mode<select aria-label="Research mode" value={mode} disabled={busy} onChange={event => {
-          setMode(event.target.value as Mode);
+    <p className="muted search-intro">Find a passage in your saved PDFs, then open it on the source page.</p>
+    <div className="search-modes" role="group" aria-label="Research mode">
+      {(["search", "answer"] as const).map(item => <button key={item} type="button" aria-pressed={mode === item}
+        disabled={busy} onClick={() => {
+          if (item === mode) return;
+          setMode(item);
           setRun(undefined);
           setError("");
-        }}>
-          <option value="search">Search passages</option><option value="answer">Ask from sources</option>
-        </select></label>
-        <label>Match<select aria-label="Match" name="matching">
-          <option value="lexical">All search terms</option><option value="exact">Exact phrase</option>
-        </select></label>
-        <label>Reading list<select aria-label="Research reading list" name="reading_list_id">
-          <option value="">Entire project</option>
-          {lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
-        </select></label>
+        }}>{item === "search" ? "Search passages" : "Ask from sources"}</button>)}
+    </div>
+    <form ref={form} onSubmit={submit}>
+      <div className="query-field">
+        {mode === "search" ? <label>Search terms<input name="query" maxLength={220} required value={query}
+          onChange={event => setQuery(event.target.value)} placeholder="Enter a term or phrase from your papers" /></label> :
+          <label>Research questions<textarea name="query" aria-describedby="question-help" maxLength={883} required
+            value={query} onChange={event => setQuery(event.target.value)} placeholder="Which dataset was used?" />
+            <span id="question-help" className="muted">Use one short question per line, up to four.</span>
+          </label>}
       </div>
-      {mode === "search" ? <label>Search terms<input name="query" maxLength={220} required /></label> :
-        <label>Research questions<textarea name="query" aria-describedby="question-help" maxLength={883} required />
-          <span id="question-help" className="muted">Use one short question per line, up to four.</span>
-        </label>}
-      <details>
-        <summary>Publication years</summary>
+      <details className="search-options">
+        <summary>Search filters</summary>
         <div className="research-filters">
+          <label>Match<select aria-label="Match" name="matching">
+            <option value="lexical">All search terms</option><option value="exact">Exact phrase</option>
+          </select></label>
+          <label>Reading list<select aria-label="Research reading list" name="reading_list_id">
+            <option value="">Entire project</option>
+            {lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+          </select></label>
           <label>From year<input name="year_from" type="number" min={1000} max={9999} /></label>
           <label>Through year<input name="year_to" type="number" min={1000} max={9999} /></label>
         </div>
       </details>
-      <button disabled={busy}>{mode === "search" ? "Search evidence" : "Find evidence for questions"}</button>
+      <div className="search-actions">
+        <button disabled={busy}>{mode === "search" ? "Search evidence" : "Find evidence for questions"}</button>
+        {demo && mode === "search" && <button className="outline" type="button" onClick={tryExample} disabled={busy}>Try sample search</button>}
+      </div>
     </form>
     {busy && <p role="status">Searching selected sources…</p>}
     {error && <p role="alert" className="message">{error}</p>}
@@ -131,12 +152,17 @@ export default function ProjectResearch({ project, lists }: { project: string; l
         {part.invalid_anchors_skipped > 0 && <p className="muted">Unverified passages were skipped.</p>}
         {part.hits.length > 0 && <ol className="research-hits">{part.hits.map(hit => <li key={hit.passage_id}>
           <div className="research-source">
-            <strong>{hit.title || "Untitled publication"}</strong>{hit.year && " · " + hit.year}
+            <strong>{hit.title || "Untitled publication"}</strong>{hit.year && <span className="hit-year">{hit.year}</span>}
             {hit.page_quality !== "text" && <span className="muted"> · Check parse quality</span>}
           </div>
           <blockquote>{hit.excerpt}</blockquote>
           <div className="actions">
-            <a href={passageLink(project, hit)}>Open passage · page {hit.page}</a>
+            <a className="passage-link" href={"/?" + new URLSearchParams(passageAnchor(project, hit))}
+              onClick={event => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onOpenCitation(passageAnchor(project, hit));
+              }}>Open passage · page {hit.page} <span aria-hidden="true">↗</span></a>
             {publicationLink(hit) && <a href={publicationLink(hit)!} target="_blank" rel="noreferrer">Publication ↗</a>}
           </div>
         </li>)}</ol>}

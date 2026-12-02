@@ -2,7 +2,7 @@
 
 Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The local workspace includes search, reviewed evidence, comparison, research opportunities, versioned literature reviews and approved exports. The Phase 10 release packages a reproducible local demo with sample PDFs, a walkthrough and an offline snapshot workflow.
 
-**Download** the [demo ZIP from GitHub Releases](https://github.com/AliMahmudi886/Research-Intelligence/releases/download/v0.10.0-demo/research-intelligence-demo-v0.10.0-demo.zip), then follow the [demo quick start](DEMO.md).
+**Download** the [demo ZIP from GitHub Releases](https://github.com/AliMahmudi886/Research-Intelligence/releases/download/v0.10.1-demo/research-intelligence-demo-v0.10.1-demo.zip), then follow the [demo quick start](DEMO.md).
 
 ## Run locally
 

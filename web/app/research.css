@@ -1,10 +1,24 @@
-.project-research { margin-bottom: 1rem; }
+.project-research { min-width: 0; }
+.search-intro { margin-block: .35rem 1.1rem; }
+.search-modes { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .23rem; background: #f1effa; border: 1px solid #e6e1f7; border-radius: .7rem; margin-bottom: 1.05rem; }
+.search-modes button { border-color: transparent; border-radius: .48rem; background: transparent; color: var(--muted); font-size: .89rem; padding: .4rem .58rem; }
+.search-modes button:hover:not(:disabled) { background: #e8e1ff; color: var(--accent); border-color: transparent; }
+.search-modes button[aria-pressed="true"] { background: white; color: var(--accent); border-color: #e3dcf9; box-shadow: 0 1px 5px #34225817; }
+.query-field :is(input, textarea) { padding: .68rem .75rem; }
+.search-options { margin-top: 0; }
+.search-options > summary { font-size: .9rem; }
+.search-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: baseline; }
 .research-filters, .research-results { display: grid; gap: .75rem; }
 .research-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
-.project-research details .research-filters { margin-top: .5rem; }
-.research-results { margin-top: 1rem; }
+.project-research details .research-filters { margin-top: .65rem; }
+.research-results { margin-top: 1.3rem; border-top: 1px solid var(--line); padding-top: 1.15rem; }
 .research-results h3, .research-results h4, .research-scope p { margin: 0; }
-.research-hits { padding-inline-start: 1.5rem; }
-.research-hits li { border-top: 1px solid var(--line); padding-block: .65rem; overflow-wrap: anywhere; }
-.research-hits blockquote { margin-inline: 0; border-inline-start: 2px solid var(--accent); padding-inline-start: .7rem; }
+.research-results h4 { font-size: .91rem; font-weight: 650; color: var(--muted); }
+.research-scope { font-size: .88rem; }
+.research-hits { display: grid; gap: .65rem; padding: 0; margin: .55rem 0 .25rem; list-style: none; }
+.research-hits li { border-radius: .7rem; border: 1px solid var(--line); background: #faf9ff; padding: .8rem; overflow-wrap: anywhere; }
+.research-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .55rem; }
+.hit-year { font-size: .78rem; color: var(--muted); }
+.research-hits blockquote { margin: .55rem 0 .65rem; border-inline-start: 2px solid #a591e7; padding-inline-start: .65rem; }
+.passage-link { font-weight: 690; font-size: .89rem; }
 .research-results details p { overflow-wrap: anywhere; }

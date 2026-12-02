@@ -146,35 +146,38 @@ export default function DocumentReader({ project, paper, anchor, sourceRevision 
   }
 
   return <section className="document-reader" aria-label="PDF reader">
-    <form onSubmit={upload}>
-      <label>Authorized PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required /></label>
+    {documents === null && !error && <p role="status">Loading PDF…</p>}
+    {documents?.length === 0 && <p className="reader-empty">This paper has no PDF. Add an authorized file below.</p>}
+    {error && <p role="alert" className="message">{error}</p>}
+    <details className="reader-management" open={documents?.length === 0 || undefined}>
+      <summary>{document ? "Manage PDFs and processing" : "Upload a PDF"}</summary>
+      <form onSubmit={upload}>
+        <label>Authorized PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required /></label>
       <label className="check"><input name="right" type="checkbox" required />
         I have permission to store and process this PDF in this workspace.
       </label>
-      <button disabled={busy}>Upload PDF</button>
-    </form>
-    {error && <p role="alert" className="message">{error}</p>}
-    {document && <div className="reader-controls">
+        <button disabled={busy}>Upload PDF</button>
+      </form>
+      {document && run && <div className="reader-controls">
       <label>Document revision<select aria-label="Document revision" value={document.id} onChange={event => {
         setDocumentId(event.target.value); setRunId("");
       }}>
         {documents?.map(doc => <option key={doc.id} value={doc.id}>{doc.filename} · {doc.sha256.slice(0, 8)}</option>)}
       </select></label>
-      {run && <>
         <label>Processing run<select aria-label="Processing run" value={run.id}
           onChange={event => setRunId(event.target.value)}>
           {document.runs.map((r, index) => <option key={r.id} value={r.id}>
             {document.runs.length - index} · {labels[r.state]}
           </option>)}
         </select></label>
-        <p role="status">{labels[run.state]}{run.error && " · " + (errors[run.error] || run.error)}</p>
         <button className="outline" type="button" disabled={busy || run.state === "queued" || run.state === "processing"}
           onClick={() => reprocess(document)}>Reprocess PDF</button>
-        {readable(run) && <RunReader key={run.id} endpoint={endpoint + "/" + document.id + "/runs/" + run.id}
-          anchor={anchor?.document === document.id && anchor.run === run.id ? anchor.passage : undefined}
-          base={{ project, paper, document: document.id, run: run.id }} sourceRevision={sourceRevision} />}
-      </>}
-    </div>}
+      </div>}
+    </details>
+    {run && !readable(run) && <p role="status">{labels[run.state]}{run.error && " · " + (errors[run.error] || run.error)}</p>}
+    {document && run && readable(run) && <RunReader key={run.id} endpoint={endpoint + "/" + document.id + "/runs/" + run.id}
+      anchor={anchor?.document === document.id && anchor.run === run.id ? anchor.passage : undefined}
+      base={{ project, paper, document: document.id, run: run.id }} sourceRevision={sourceRevision} />}
   </section>;
 }
 
@@ -242,7 +245,9 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
 
   return <div className="run-reader">
     {error && <p role="alert" className="message">{error}</p>}
-    {summaries.length > 0 && <label>PDF page<select aria-label="PDF page" value={number} onChange={event => {
+    <div className="reader-grid">
+    <div className="reader-stage">
+    {summaries.length > 0 && <label className="reader-page-control">PDF page<select aria-label="PDF page" value={number} onChange={event => {
       ++passageRequest.current;
       setEvidence(undefined);
       setNumber(Number(event.target.value));
@@ -261,14 +266,10 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
             left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%",
           }} />)}
       </div>
-      {current.passages.length > 0 && <details open>
-        <summary>Extracted passages</summary>
-        <ol className="passages">{current.passages.map(passage => <li key={passage.id}>
-          <button type="button" className="outline" aria-pressed={selected?.id === passage.id}
-            onClick={() => selectPassage(passage.id)}>{passage.excerpt}</button>
-        </li>)}</ol>
-      </details>}
-      {selected && <div className="passage-note">
+    </>}
+    </div>
+    <aside className="panel reader-context" aria-label="Passage details">
+      {selected ? <div className="passage-note">
         <h3>Selected passage</h3>
         <blockquote>{selected.excerpt}</blockquote>
         {!selected.boxes.length && <p>Source region unavailable for this passage.</p>}
@@ -276,12 +277,25 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
         {!!selected.annotations.length && <ul>
           {selected.annotations.map(note => <li key={note.id}>{note.body}</li>)}
         </ul>}
-        <form onSubmit={event => annotate(event, selected)}>
-          <label>Researcher annotation<textarea name="note" maxLength={4000} required /></label>
-          <button disabled={annotationBusy}>Save annotation</button>
-        </form>
-      </div>}
-    </>}
-    <EvidenceReview endpoint={endpoint} base={base} passage={selected} sourceRevision={sourceRevision} />
+        <details><summary>Add annotation</summary>
+          <form onSubmit={event => annotate(event, selected)}>
+            <label>Researcher annotation<textarea name="note" maxLength={4000} required /></label>
+            <button disabled={annotationBusy}>Save annotation</button>
+          </form>
+        </details>
+      </div> : <h3>Page passages</h3>}
+      {current && current.passages.length > 0 && <details open={!selected || undefined}>
+        <summary>Extracted passages</summary>
+        <ol className="passages">{current.passages.map(passage => <li key={passage.id}>
+          <button type="button" className="outline" aria-pressed={selected?.id === passage.id}
+            onClick={() => selectPassage(passage.id)}>{passage.excerpt}</button>
+        </li>)}</ol>
+      </details>}
+      {current?.passages.length === 0 && <p className="muted">No searchable passages on this page.</p>}
+    </aside>
+    </div>
+    <section className="panel reader-evidence">
+      <EvidenceReview endpoint={endpoint} base={base} passage={selected} sourceRevision={sourceRevision} />
+    </section>
   </div>;
 }
