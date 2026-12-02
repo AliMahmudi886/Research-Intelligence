@@ -1,6 +1,6 @@
 # Research Intelligence
 
-Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 3 build supports the project library, authorized PDF intake, local PDF processing, passage location and annotations. Research answers, structured scientific extraction, comparisons and approved exports have their own implementation gates.
+Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 4 build supports the project library, authorized PDF intake, passage location, annotations and reviewer-approved structured evidence. Research answers, comparisons and approved exports have their own implementation gates.
 
 ## Run locally
 
@@ -22,7 +22,9 @@ Create a project with an inclusion question and criteria. **Load ACL samples** p
 
 Open **PDF reader** on a saved paper, select an authorized text-native PDF and confirm permission to process and store it. The PDF limit is 25 MiB and 150 pages. The original remains in private storage and the browser reads rendered page images and extracted passages. An image-only page can be viewed but has no selectable text. Select a passage to see its region, annotate it, or copy its permanent link. Reprocessing adds a new run, and the previous links continue to open the original run.
 
-The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
+Under **Scientific evidence** in the PDF reader, generate proposals for the current parse. Select a field, inspect its source, and save a decision with attribution and rationale. The reviewed summary reflects current accepted decisions. Older decisions remain available in the review history. Label-based extraction runs locally.
+
+The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
 
 ## Development verification
 

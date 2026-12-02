@@ -356,7 +356,8 @@ function Workspace({ project, saveProject, anchor }: {
               {readerPaper === paper.id ? "Close PDF reader" : "Open PDF reader"}
             </button>
             {readerPaper === paper.id && <DocumentReader project={project.id} paper={paper.id}
-              anchor={anchor?.paper === paper.id ? anchor : undefined} />}
+              anchor={anchor?.paper === paper.id ? anchor : undefined}
+              sourceRevision={JSON.stringify(paper.source_update_events)} />}
           </li>)}</ul>}
       </section>
     </div>

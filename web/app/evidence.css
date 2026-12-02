@@ -1,0 +1,8 @@
+.evidence-review { display: grid; gap: .65rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.evidence-review h4, .evidence-review p { margin: 0; }
+.evidence-form fieldset { display: grid; gap: .65rem; min-width: 0; padding: .65rem; border: 1px solid var(--line); }
+.evidence-form fieldset > button { justify-self: start; }
+.evidence-option, .review-summary li { padding: .65rem; background: var(--page); overflow-wrap: anywhere; }
+.evidence-review small { display: block; margin-block: .2rem; }
+.evidence-review small a { margin-inline-end: .45rem; }
+.evidence-review ol, .evidence-review ul { padding-inline-start: 1.4rem; overflow-wrap: anywhere; }

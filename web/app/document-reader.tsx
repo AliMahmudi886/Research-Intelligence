@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import EvidenceReview from "./evidence-review";
 
 type Run = { id: string; state: State; error: string | null; parser: string; created_at: string };
 type State = "queued" | "processing" | "ready" | "partial" | "failed";
@@ -65,7 +66,9 @@ function readable(run?: Run) {
   return run?.state === "ready" || run?.state === "partial";
 }
 
-export default function DocumentReader({ project, paper, anchor }: { project: string; paper: string; anchor?: Anchor }) {
+export default function DocumentReader({ project, paper, anchor, sourceRevision }: {
+  project: string; paper: string; anchor?: Anchor; sourceRevision: string;
+}) {
   const [documents, setDocuments] = useState<Doc[] | null>(null);
   const [documentId, setDocumentId] = useState(anchor?.document || "");
   const [runId, setRunId] = useState(anchor?.run || "");
@@ -169,14 +172,14 @@ export default function DocumentReader({ project, paper, anchor }: { project: st
           onClick={() => reprocess(document)}>Reprocess PDF</button>
         {readable(run) && <RunReader key={run.id} endpoint={endpoint + "/" + document.id + "/runs/" + run.id}
           anchor={anchor?.document === document.id && anchor.run === run.id ? anchor.passage : undefined}
-          base={{ project, paper, document: document.id, run: run.id }} />}
+          base={{ project, paper, document: document.id, run: run.id }} sourceRevision={sourceRevision} />}
       </>}
     </div>}
   </section>;
 }
 
-function RunReader({ endpoint, anchor, base }: {
-  endpoint: string; anchor?: string; base: Omit<Anchor, "passage">;
+function RunReader({ endpoint, anchor, base, sourceRevision }: {
+  endpoint: string; anchor?: string; base: Omit<Anchor, "passage">; sourceRevision: string;
 }) {
   const [summaries, setSummaries] = useState<PageSummary[]>([]);
   const [number, setNumber] = useState(1);
@@ -279,5 +282,6 @@ function RunReader({ endpoint, anchor, base }: {
         </form>
       </div>}
     </>}
+    <EvidenceReview endpoint={endpoint} base={base} passage={selected} sourceRevision={sourceRevision} />
   </div>;
 }

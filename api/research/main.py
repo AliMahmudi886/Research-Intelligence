@@ -11,10 +11,11 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from .document_api import register_document_routes
+from .evidence_api import register_evidence_routes
 from .models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 from .sources import Crossref, SourceError, load_manifest
 
-api = FastAPI(title="Research Intelligence", version="0.3.0", docs_url=None, redoc_url=None)
+api = FastAPI(title="Research Intelligence", version="0.4.0", docs_url=None, redoc_url=None)
 app = api
 owner_secret = os.environ["RESEARCH_OWNER_SECRET"]
 if len(owner_secret) < 32:
@@ -116,11 +117,30 @@ def library_item(db, project_id, publication_id):
     return item
 
 
+def publication_observations(db, publication_id):
+    return db.scalars(select(Observation).where(
+        Observation.publication_id == publication_id
+    ).order_by(Observation.checked_at.desc(), Observation.observed_at.desc(), Observation.id)).all()
+
+
+def observation_events(rows):
+    flags = []
+    for row in rows:
+        updates = row.fields.get("updates") if row.provider == "crossref_updates" else row.fields.get("update-to")
+        if isinstance(updates, list):
+            flags.extend({"provider": row.provider, "checked_at": row.checked_at, "event": event} for event in updates)
+    return flags
+
+
+def evidence_source_events(db, publication_id):
+    # A provider omitting a previously observed notice cannot reactivate
+    # earlier reviewed evidence. Historical notices remain in scope.
+    return observation_events(publication_observations(db, publication_id))
+
+
 def paper_view(db, item):
     publication = db.get(Publication, item.publication_id)
-    rows = db.scalars(select(Observation).where(
-        Observation.publication_id == publication.id
-    ).order_by(Observation.checked_at.desc(), Observation.observed_at.desc(), Observation.id)).all()
+    rows = publication_observations(db, publication.id)
     current = {}
     for row in rows:
         current.setdefault((row.provider, row.provider_id), row)
@@ -132,11 +152,7 @@ def paper_view(db, item):
             if row.provider != "crossref_updates" and path not in fields and value not in (None, "", [], {}):
                 fields[path] = value
                 provenance[path] = {"provider": row.provider, "provider_id": row.provider_id, "path": path}
-    flags = []
-    for row in preferred:
-        updates = row.fields.get("updates") if row.provider == "crossref_updates" else row.fields.get("update-to")
-        if isinstance(updates, list):
-            flags.extend({"provider": row.provider, "checked_at": row.checked_at, "event": event} for event in updates)
+    flags = observation_events(preferred)
     return {
         "id": item.publication_id, "doi": publication.doi, "kind": publication.kind,
         "access_state": item.access_state, "rights_basis": item.rights_basis,
@@ -175,7 +191,7 @@ def lock_identity(db, identity):
 @api.get("/v1/health")
 def health(db: DB):
     db.execute(text("SELECT 1"))
-    return {"status": "ready", "phase": 3}
+    return {"status": "ready", "phase": 4}
 
 
 @api.post("/v1/session")
@@ -370,3 +386,4 @@ def add_to_list(project_id: str, list_id: str, paper_id: str, actor: Owner, db: 
 
 
 register_document_routes(api, session, owner, scoped_project, library_item, lock_identity)
+register_evidence_routes(api, session, owner, scoped_project, lock_identity, evidence_source_events)
