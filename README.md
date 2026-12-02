@@ -1,6 +1,6 @@
 # Research Intelligence
 
-Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 2 build supports a project and metadata library. Document processing, passage evidence, research answers, comparisons and approved exports have their own implementation gates.
+Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 3 build supports the project library, authorized PDF intake, local PDF processing, passage location and annotations. Research answers, structured scientific extraction, comparisons and approved exports have their own implementation gates.
 
 ## Run locally
 
@@ -14,15 +14,19 @@ if (-not (Test-Path .env)) {
 docker compose up --build -d
 ```
 
+If Docker Hub access blocks the default Python base, set `RESEARCH_PYTHON_IMAGE=mcr.microsoft.com/devcontainers/python:1-3.12-bookworm` in `.env` and retry. This alternative was used for Phase 3's isolated Compose verification.
+
 Open [the workspace](http://127.0.0.1:8766/) and enter the value after the equals sign in `.env`. Keep that file private. The web service binds to loopback and proxies same-origin requests. PostgreSQL and FastAPI stay inside the Compose network. Set `RESEARCH_PORT` in `.env` if the default port is unavailable. Use this profile on a trusted local machine.
 
 Create a project with an inclusion question and criteria. **Load ACL samples** provides three public metadata candidates without a live provider request. **Search Crossref** makes an anonymous public API request using the entered title, terms or DOI. Paper details show metadata-only access, source observations and update notices. A notice check can complete partially when Crossref returns the DOI metadata but cannot return the update list.
 
-The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). The implementation stage, checks and known limits are in [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
+Open **PDF reader** on a saved paper, select an authorized text-native PDF and confirm permission to process and store it. The PDF limit is 25 MiB and 150 pages. The original remains in private storage and the browser reads rendered page images and extracted passages. An image-only page can be viewed but has no selectable text. Select a passage to see its region, annotate it, or copy its permanent link. Reprocessing adds a new run, and the previous links continue to open the original run.
+
+The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
 
 ## Development verification
 
-Use Python 3.12 and Node.js 22. Install `api/requirements.txt` in a virtual environment and run `npm ci` in `web`. Point `DATABASE_URL` at a dedicated PostgreSQL 16 database using the `postgresql+psycopg` driver. Set a disposable `RESEARCH_OWNER_SECRET` of at least 32 characters and keep the default local origin, or configure `RESEARCH_ORIGIN` for the chosen port.
+Use Python 3.12 and Node.js 22. Install `api/requirements.txt`, `api/requirements-parser.txt`, and `api/requirements-test.txt` in a virtual environment and run `npm ci` in `web`. Point `DATABASE_URL` at a dedicated PostgreSQL 16 database using the `postgresql+psycopg` driver. Set a disposable `RESEARCH_OWNER_SECRET` of at least 32 characters and keep the default local origin, or configure `RESEARCH_ORIGIN` for the chosen port.
 
 From `api`, using the environment's Python:
 
@@ -33,4 +37,4 @@ python -m unittest discover -s tests -v
 python -m uvicorn research.main:app --host 127.0.0.1 --port 8767 --no-access-log
 ```
 
-The tests insert synthetic data. Use a disposable database. From `web`, run `npm run build` and `npm run start -- --hostname 127.0.0.1 --port 8766`. The app uses the loopback API at port 8767 by default. Keep the database volume when restarting Compose. Backup and restore design is described in [security and privacy](SECURITY_AND_PRIVACY.md), with an operational drill planned for Phase 9.
+The tests insert synthetic data. Use a disposable database. From `web`, run `npm run build` and `npm run start -- --hostname 127.0.0.1 --port 8766`. The app uses the loopback API at port 8767 by default. Prefer Compose for document testing so that the parser is isolated from the network and private database. The native API/web commands alone do not start a PDF worker. Keep the database and document volumes together when restarting Compose. Backup and restore design is described in [security and privacy](SECURITY_AND_PRIVACY.md), with an operational drill planned for Phase 9.

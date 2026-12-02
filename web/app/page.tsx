@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import DocumentReader, { type Anchor, readAnchor } from "./document-reader";
 
 type Project = { id: string; name: string; question: string; criteria: string };
 type Fields = {
@@ -73,15 +74,18 @@ function notice(error: unknown): Message {
 export default function Home() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
+  const [anchor, setAnchor] = useState<Anchor>();
   const [projectId, setProjectId] = useState("");
   const [message, setMessage] = useState<Message>();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    const requested = readAnchor();
+    setAnchor(requested);
     request<Project[]>("/projects").then(rows => {
       setAuthenticated(true);
       setProjects(rows);
-      setProjectId(rows[0]?.id || "");
+      setProjectId(rows.find(row => row.id === requested?.project)?.id || rows[0]?.id || "");
     }).catch(error => {
       if (!(error instanceof RequestFailure && error.status === 401)) setMessage(notice(error));
       setProjects([]);
@@ -99,7 +103,7 @@ export default function Home() {
       form.reset();
       const rows = await request<Project[]>("/projects");
       setProjects(rows);
-      setProjectId(rows[0]?.id || "");
+      setProjectId(rows.find(row => row.id === anchor?.project)?.id || rows[0]?.id || "");
       setAuthenticated(true);
     } catch (error) { setMessage(notice(error)); }
     finally { setBusy(false); }
@@ -149,7 +153,8 @@ export default function Home() {
               {projects.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
             </select></label>
           </div>
-          {project ? <Workspace key={project.id} project={project} saveProject={saveProject} /> :
+          {project ? <Workspace key={project.id} project={project} saveProject={saveProject}
+            anchor={anchor?.project === project.id ? anchor : undefined} /> :
             <section className="panel"><h2>Create a research project</h2><ProjectForm save={saveProject} /></section>}
         </>}
     </main>
@@ -182,12 +187,13 @@ function ProjectForm({ project, save }: {
   </form>;
 }
 
-function Workspace({ project, saveProject }: {
-  project: Project; saveProject: (data: Omit<Project, "id">, id?: string) => Promise<void>;
+function Workspace({ project, saveProject, anchor }: {
+  project: Project; saveProject: (data: Omit<Project, "id">, id?: string) => Promise<void>; anchor?: Anchor;
 }) {
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [lists, setLists] = useState<ReadingList[]>([]);
   const [selectedList, setSelectedList] = useState("");
+  const [readerPaper, setReaderPaper] = useState(anchor?.paper || "");
   const [query, setQuery] = useState("");
   const [searchText, setSearchText] = useState("");
   const [mode, setMode] = useState("search");
@@ -309,7 +315,7 @@ function Workspace({ project, saveProject }: {
           shown.length === 0 ? <p>{selectedList ? "This list is empty." : "Save a paper to start your library."}</p> :
           <ul className="cards">{shown.map(paper => <li key={paper.id}>
             <h3>{title(paper.fields)}</h3>
-            <p className="muted">Metadata only · {paper.fields.published?.["date-parts"]?.[0]?.[0] ?? "Year unavailable"}</p>
+            <p className="muted">Source metadata · {paper.fields.published?.["date-parts"]?.[0]?.[0] ?? "Year unavailable"}</p>
             {(paper.doi || safeLink(paper.fields.URL)) && <a className="paper-link"
               href={paper.doi ? "https://doi.org/" + encodeURI(paper.doi).replace(/[?#]/g, c => encodeURIComponent(c)) :
                 safeLink(paper.fields.URL)} target="_blank" rel="noreferrer">Open publication ↗</a>}
@@ -345,6 +351,12 @@ function Workspace({ project, saveProject }: {
               <p>Access: metadata and publication link only.</p>
               <pre>{JSON.stringify({ provenance: paper.provenance, records: paper.sources, updates: paper.source_update_events }, null, 2)}</pre>
             </details>
+            <button type="button" className="outline reader-toggle" aria-expanded={readerPaper === paper.id}
+              onClick={() => setReaderPaper(readerPaper === paper.id ? "" : paper.id)}>
+              {readerPaper === paper.id ? "Close PDF reader" : "Open PDF reader"}
+            </button>
+            {readerPaper === paper.id && <DocumentReader project={project.id} paper={paper.id}
+              anchor={anchor?.paper === paper.id ? anchor : undefined} />}
           </li>)}</ul>}
       </section>
     </div>

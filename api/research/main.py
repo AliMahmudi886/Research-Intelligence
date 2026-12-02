@@ -10,10 +10,11 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from .document_api import register_document_routes
 from .models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 from .sources import Crossref, SourceError, load_manifest
 
-api = FastAPI(title="Research Intelligence", version="0.2.0", docs_url=None, redoc_url=None)
+api = FastAPI(title="Research Intelligence", version="0.3.0", docs_url=None, redoc_url=None)
 app = api
 owner_secret = os.environ["RESEARCH_OWNER_SECRET"]
 if len(owner_secret) < 32:
@@ -174,7 +175,7 @@ def lock_identity(db, identity):
 @api.get("/v1/health")
 def health(db: DB):
     db.execute(text("SELECT 1"))
-    return {"status": "ready", "phase": 2}
+    return {"status": "ready", "phase": 3}
 
 
 @api.post("/v1/session")
@@ -366,3 +367,6 @@ def add_to_list(project_id: str, list_id: str, paper_id: str, actor: Owner, db: 
         db.add(ListItem(project_id=project_id, list_id=list_id, publication_id=paper_id))
         db.commit()
     return {"added": True}
+
+
+register_document_routes(api, session, owner, scoped_project, library_item, lock_identity)

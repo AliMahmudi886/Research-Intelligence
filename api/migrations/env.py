@@ -3,6 +3,7 @@ import os
 from alembic import context
 from sqlalchemy import create_engine
 
+from research import document_models  # Register document tables with Base.metadata.
 from research.models import Base
 
 

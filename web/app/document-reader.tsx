@@ -1,0 +1,283 @@
+"use client";
+
+import { FormEvent, useEffect, useRef, useState } from "react";
+
+type Run = { id: string; state: State; error: string | null; parser: string; created_at: string };
+type State = "queued" | "processing" | "ready" | "partial" | "failed";
+type Doc = { id: string; filename: string; sha256: string; rights_basis: string; byte_count: number; runs: Run[] };
+type Passage = { id: string; page_number: number; excerpt: string; boxes: [number, number, number, number][] };
+type PageSummary = { number: number; width: number; height: number; quality: string };
+type Page = PageSummary & { text: string; passages: Passage[] };
+type Annotation = { id: string; body: string };
+type Evidence = Passage & { annotations: Annotation[] };
+export type Anchor = { project: string; paper: string; document: string; run: string; passage: string };
+
+export function readAnchor(): Anchor | undefined {
+  const values = new URLSearchParams(window.location.search);
+  const project = values.get("project");
+  const paper = values.get("paper");
+  const document = values.get("document");
+  const run = values.get("run");
+  const passage = values.get("passage");
+  const id = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  if (project && paper && document && run && passage &&
+      [project, paper, document, run, passage].every(value => id.test(value))) {
+    return { project, paper, document, run, passage };
+  }
+}
+
+const labels: Record<State, string> = {
+  queued: "Queued", processing: "Processing", ready: "Ready", partial: "Partially parsed", failed: "Failed",
+};
+
+const errors: Record<string, string> = {
+  pdf_required: "Choose a PDF file.",
+  invalid_pdf_signature: "The file does not have a valid PDF signature.",
+  incomplete_pdf: "The upload was interrupted. Try again.",
+  pdf_size_limit: "The PDF exceeds 25 MiB.",
+  project_storage_limit: "The project has reached its document storage limit.",
+  rights_attestation_required: "Confirm that you have permission to process and store this PDF.",
+  reprocess_limit: "This document has reached the five-run limit.",
+  invalid_pdf: "The PDF could not be opened or read.",
+  encrypted_pdf: "Encrypted PDFs are unsupported.",
+  page_limit: "The PDF exceeds 150 pages.",
+  unsupported_pdf_features: "The PDF includes attachments or scripts that this reader cannot process.",
+  parser_timeout: "The parser could not finish within its time limit.",
+  parser_failed: "The parser encountered an error. You can retry processing.",
+  source_missing: "The stored PDF is missing or damaged.",
+};
+
+async function fetchResult<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { ...init, cache: "no-store" });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = typeof result?.detail === "string" ? result.detail : "";
+    throw new Error(errors[code] || "This document request could not be completed.");
+  }
+  return result as T;
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "The request failed.";
+}
+
+function readable(run?: Run) {
+  return run?.state === "ready" || run?.state === "partial";
+}
+
+export default function DocumentReader({ project, paper, anchor }: { project: string; paper: string; anchor?: Anchor }) {
+  const [documents, setDocuments] = useState<Doc[] | null>(null);
+  const [documentId, setDocumentId] = useState(anchor?.document || "");
+  const [runId, setRunId] = useState(anchor?.run || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const refreshVersion = useRef(0);
+  const endpoint = "/v1/projects/" + project + "/papers/" + paper + "/documents";
+  const active = documents?.some(doc => doc.runs.some(run => run.state === "queued" || run.state === "processing"));
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchResult<Doc[]>(endpoint).then(rows => {
+      if (!cancelled) setDocuments(rows);
+    }).catch(error => { if (!cancelled) setError(errorMessage(error)); });
+    return () => { cancelled = true; };
+  }, [endpoint]);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let inFlight = false;
+    const timer = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      const version = refreshVersion.current;
+      try {
+        const rows = await fetchResult<Doc[]>(endpoint);
+        if (!cancelled && version === refreshVersion.current) setDocuments(rows);
+      } catch (error) {
+        if (!cancelled) setError(errorMessage(error));
+      } finally { inFlight = false; }
+    }, 1800);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [endpoint, active]);
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get("pdf");
+    if (!(file instanceof File) || !file.size) return;
+    if (file.size > 25 * 1024 * 1024) { setError(errors.pdf_size_limit); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const row = await fetchResult<Doc>(endpoint + "?" + new URLSearchParams({ name: file.name.slice(0, 200) }), {
+        method: "POST", body: file, headers: {
+          "Content-Type": "application/pdf",
+          "X-Research-Processing": data.get("right") ? "authorized" : "",
+        },
+      });
+      refreshVersion.current += 1;
+      setDocuments(current => [row, ...(current || []).filter(doc => doc.id !== row.id)]);
+      setDocumentId(row.id);
+      setRunId(row.runs[0]?.id || "");
+      form.reset();
+    } catch (error) { setError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  const document = documents?.find(doc => doc.id === documentId) || documents?.[0];
+  const run = document?.runs.find(candidate => candidate.id === runId) || document?.runs[0];
+
+  async function reprocess(document: Doc) {
+    setBusy(true);
+    setError("");
+    try {
+      const row = await fetchResult<Run>(endpoint + "/" + document.id + "/runs", { method: "POST" });
+      refreshVersion.current += 1;
+      setDocuments(current => (current || []).map(doc => doc.id === document.id ?
+        { ...doc, runs: [row, ...doc.runs.filter(run => run.id !== row.id)] } : doc));
+      setRunId(row.id);
+    } catch (error) { setError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="document-reader" aria-label="PDF reader">
+    <form onSubmit={upload}>
+      <label>Authorized PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required /></label>
+      <label className="check"><input name="right" type="checkbox" required />
+        I have permission to store and process this PDF in this workspace.
+      </label>
+      <button disabled={busy}>Upload PDF</button>
+    </form>
+    {error && <p role="alert" className="message">{error}</p>}
+    {document && <div className="reader-controls">
+      <label>Document revision<select aria-label="Document revision" value={document.id} onChange={event => {
+        setDocumentId(event.target.value); setRunId("");
+      }}>
+        {documents?.map(doc => <option key={doc.id} value={doc.id}>{doc.filename} · {doc.sha256.slice(0, 8)}</option>)}
+      </select></label>
+      {run && <>
+        <label>Processing run<select aria-label="Processing run" value={run.id}
+          onChange={event => setRunId(event.target.value)}>
+          {document.runs.map((r, index) => <option key={r.id} value={r.id}>
+            {document.runs.length - index} · {labels[r.state]}
+          </option>)}
+        </select></label>
+        <p role="status">{labels[run.state]}{run.error && " · " + (errors[run.error] || run.error)}</p>
+        <button className="outline" type="button" disabled={busy || run.state === "queued" || run.state === "processing"}
+          onClick={() => reprocess(document)}>Reprocess PDF</button>
+        {readable(run) && <RunReader key={run.id} endpoint={endpoint + "/" + document.id + "/runs/" + run.id}
+          anchor={anchor?.document === document.id && anchor.run === run.id ? anchor.passage : undefined}
+          base={{ project, paper, document: document.id, run: run.id }} />}
+      </>}
+    </div>}
+  </section>;
+}
+
+function RunReader({ endpoint, anchor, base }: {
+  endpoint: string; anchor?: string; base: Omit<Anchor, "passage">;
+}) {
+  const [summaries, setSummaries] = useState<PageSummary[]>([]);
+  const [number, setNumber] = useState(1);
+  const [page, setPage] = useState<Page>();
+  const [evidence, setEvidence] = useState<Evidence>();
+  const [error, setError] = useState("");
+  const [annotationBusy, setAnnotationBusy] = useState(false);
+  const passageRequest = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const source = anchor ? fetchResult<Evidence>(endpoint + "/passages/" + anchor) : Promise.resolve(undefined);
+    Promise.all([fetchResult<PageSummary[]>(endpoint + "/pages"), source]).then(([pages, selected]) => {
+      if (cancelled) return;
+      setSummaries(pages);
+      if (selected) { setNumber(selected.page_number); setEvidence(selected); }
+    }).catch(error => { if (!cancelled) setError(errorMessage(error)); });
+    return () => { cancelled = true; };
+  }, [endpoint, anchor]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchResult<Page>(endpoint + "/pages/" + number).then(detail => {
+      if (!cancelled) setPage(detail);
+    }).catch(error => { if (!cancelled) setError(errorMessage(error)); });
+    return () => { cancelled = true; };
+  }, [endpoint, number]);
+
+  async function selectPassage(id: string) {
+    const requestId = ++passageRequest.current;
+    try {
+      const item = await fetchResult<Evidence>(endpoint + "/passages/" + id);
+      if (requestId === passageRequest.current) setEvidence(item);
+    } catch (error) { if (requestId === passageRequest.current) setError(errorMessage(error)); }
+  }
+
+  async function annotate(event: FormEvent<HTMLFormElement>, passage: Evidence) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const body = new FormData(form).get("note");
+    setAnnotationBusy(true);
+    setError("");
+    try {
+      const note = await fetchResult<Annotation>(endpoint + "/passages/" + passage.id + "/annotations", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }),
+      });
+      setEvidence(item => item?.id === passage.id ? { ...item, annotations: [...item.annotations, note] } : item);
+      form.reset();
+    } catch (error) { setError(errorMessage(error)); }
+    finally { setAnnotationBusy(false); }
+  }
+
+  const current = page?.number === number ? page : undefined;
+  const selected = evidence?.page_number === number ? evidence : undefined;
+  const warnings: Record<string, string> = {
+    no_text_layer: "This page has no embedded text. OCR is unavailable.",
+    text_limited: "The embedded text is incomplete. Check the original page before citing.",
+    no_geometry: "Some passages have no reliable region. Verify them visually.",
+  };
+
+  return <div className="run-reader">
+    {error && <p role="alert" className="message">{error}</p>}
+    {summaries.length > 0 && <label>PDF page<select aria-label="PDF page" value={number} onChange={event => {
+      ++passageRequest.current;
+      setEvidence(undefined);
+      setNumber(Number(event.target.value));
+    }}>
+      {summaries.map(item => <option key={item.number} value={item.number}>{item.number} of {summaries.length}</option>)}
+    </select></label>}
+    {current && <>
+      {warnings[current.quality] && <p role="status">{warnings[current.quality]}</p>}
+      <div className="pdf-preview">
+        {/* A private same-origin URL requires the browser's session cookie. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={endpoint + "/pages/" + number + "/image"} alt={"Source PDF page " + number}
+          width={current.width} height={current.height} />
+        {selected?.boxes.map(([x0, y0, x1, y1], index) => <span aria-hidden="true" key={index}
+          className="pdf-region" style={{
+            left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%",
+          }} />)}
+      </div>
+      {current.passages.length > 0 && <details open>
+        <summary>Extracted passages</summary>
+        <ol className="passages">{current.passages.map(passage => <li key={passage.id}>
+          <button type="button" className="outline" aria-pressed={selected?.id === passage.id}
+            onClick={() => selectPassage(passage.id)}>{passage.excerpt}</button>
+        </li>)}</ol>
+      </details>}
+      {selected && <div className="passage-note">
+        <h3>Selected passage</h3>
+        <blockquote>{selected.excerpt}</blockquote>
+        {!selected.boxes.length && <p>Source region unavailable for this passage.</p>}
+        <a href={"/?" + new URLSearchParams({ ...base, passage: selected.id })}>Permanent passage link</a>
+        {!!selected.annotations.length && <ul>
+          {selected.annotations.map(note => <li key={note.id}>{note.body}</li>)}
+        </ul>}
+        <form onSubmit={event => annotate(event, selected)}>
+          <label>Researcher annotation<textarea name="note" maxLength={4000} required /></label>
+          <button disabled={annotationBusy}>Save annotation</button>
+        </form>
+      </div>}
+    </>}
+  </div>;
+}

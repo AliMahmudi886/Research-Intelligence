@@ -44,3 +44,17 @@ pre { font-size: .82rem; max-height: 18rem; white-space: pre-wrap; overflow: aut
 .message { background: var(--card); padding: .55rem .75rem; border-inline-start: .25rem solid var(--accent); }
 @media (max-width: 48rem) { .grid { grid-template-columns: 1fr; } }
 @media (max-width: 28rem) { .search-row { grid-template-columns: 1fr; } }
+.reader-toggle { margin-top: .65rem; }
+.document-reader, .run-reader, .reader-controls { display: grid; gap: .75rem; margin-top: .8rem; }
+.reader-controls > button { justify-self: start; }
+.check { display: flex; align-items: start; gap: .5rem; }
+.check input { width: auto; margin: .25rem 0 0; }
+.pdf-preview { position: relative; background: #fff; overflow: hidden; border: 1px solid var(--line); }
+.pdf-preview img { display: block; width: 100%; height: auto; }
+.pdf-region { position: absolute; background: #ffcc4070; outline: 1px solid #9a5700; pointer-events: none; }
+.passages { display: grid; gap: .35rem; padding-left: 1.4rem; max-height: 18rem; overflow: auto; }
+.passages button { width: 100%; text-align: left; overflow-wrap: anywhere; font-weight: 500; }
+.passages button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.passage-note blockquote { margin-inline: 0; padding-inline-start: .7rem; border-inline-start: 2px solid var(--accent); }
+.passage-note :is(blockquote, li) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.passage-note form { margin-top: .75rem; }

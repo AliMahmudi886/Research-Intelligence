@@ -1,3 +1,8 @@
+x-api-build: &api-build
+  context: ./api
+  args:
+    RESEARCH_PYTHON_IMAGE: ${RESEARCH_PYTHON_IMAGE:-python:3.12-slim}
+
 services:
   db:
     image: postgres:16-alpine
@@ -7,28 +12,69 @@ services:
       POSTGRES_DB: research
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    networks: [private-db]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U research -d research"]
       interval: 3s
       timeout: 3s
       retries: 20
   migrate:
-    build: ./api
+    build: *api-build
     environment:
       DATABASE_URL: postgresql+psycopg://research:local_database_only@db/research
     command: ["alembic", "upgrade", "head"]
+    networks: [private-db]
     depends_on:
       db:
         condition: service_healthy
   api:
-    build: ./api
+    build: *api-build
     environment:
       DATABASE_URL: postgresql+psycopg://research:local_database_only@db/research
       RESEARCH_OWNER_SECRET: ${RESEARCH_OWNER_SECRET:?Set a local owner secret}
       RESEARCH_ORIGIN: http://127.0.0.1:${RESEARCH_PORT:-8766}
+      RESEARCH_DATA: /var/lib/research
+    volumes:
+      - document-data:/var/lib/research
+    networks: [default, private-db]
     depends_on:
       migrate:
         condition: service_completed_successfully
+  worker:
+    build: *api-build
+    environment:
+      DATABASE_URL: postgresql+psycopg://research:local_database_only@db/research
+      RESEARCH_DATA: /var/lib/research
+      RESEARCH_SPOOL: /var/spool/research
+    command: ["python", "-m", "research.document_worker"]
+    volumes:
+      - document-data:/var/lib/research
+      - parser-spool:/var/spool/research
+    networks: [private-db]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      parser:
+        condition: service_started
+  parser:
+    build:
+      <<: *api-build
+      dockerfile: Dockerfile.parser
+    environment:
+      RESEARCH_SPOOL: /var/spool/research
+    volumes:
+      - parser-spool:/var/spool/research
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 768m
+    cpus: 1.5
+    restart: unless-stopped
   web:
     build: ./web
     environment:
@@ -37,5 +83,10 @@ services:
       - api
     ports:
       - "127.0.0.1:${RESEARCH_PORT:-8766}:3000"
+networks:
+  private-db:
+    internal: true
 volumes:
   postgres-data:
+  document-data:
+  parser-spool:
