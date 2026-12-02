@@ -19,7 +19,7 @@ type Candidate = {
 type Screening = "pending" | "included" | "excluded";
 type Paper = {
   id: string; doi: string | null; fields: Fields; bookmarked: boolean; screening: Screening;
-  rights_basis: string; source_update_events: unknown[]; sources: unknown[]; provenance: unknown;
+  rights_basis: string; source_update_events: unknown[]; sources: { provider: string }[]; provenance: unknown;
   refresh_status?: "ok" | "partial";
 };
 type ReadingList = { id: string; name: string; papers: string[] };
@@ -326,7 +326,7 @@ function Workspace({ project, saveProject, anchor }: {
           shown.length === 0 ? <p>{selectedList ? "This list is empty." : "Save a paper to start your library."}</p> :
           <ul className="cards">{shown.map(paper => <li key={paper.id}>
             <h3>{title(paper.fields)}</h3>
-            <p className="muted">Source metadata · {paper.fields.published?.["date-parts"]?.[0]?.[0] ?? "Year unavailable"}</p>
+            <p className="muted">{paper.sources.some(source => source.provider === "demo_fixture") ? "Synthetic demo fixture" : "Source metadata"} · {paper.fields.published?.["date-parts"]?.[0]?.[0] ?? "Year unavailable"}</p>
             {(paper.doi || safeLink(paper.fields.URL)) && <a className="paper-link"
               href={paper.doi ? "https://doi.org/" + encodeURI(paper.doi).replace(/[?#]/g, c => encodeURIComponent(c)) :
                 safeLink(paper.fields.URL)} target="_blank" rel="noreferrer">Open publication ↗</a>}

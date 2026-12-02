@@ -1,0 +1,14 @@
+# Phase 10 gate — Local demo and handover
+
+2 December 2026. **Single-owner local demo.** The [GitHub demo release](https://github.com/AliMahmudi886/Research-Intelligence/releases/tag/v0.10.0-demo) contains the source ZIP and its checksum. The [demo walkthrough](DEMO.md) covers Windows and POSIX launch, the fictional sample corpus and screenshots. The [API guide](API.md), [recovery playbook](LOCAL_RECOVERY.md) and [Phase 9 results](PHASE_9_GATE.md) carry the operating instructions and benchmark scope.
+
+| Area | Verification |
+|---|---|
+| Packaging | Compose pins the PostgreSQL 16 Alpine, Microsoft Python 3.12 Bookworm, and Node 22 Alpine base images by digest. The frontend build uses `npm ci`. The ZIP includes the application, launchers, fictional PDFs, screenshot captures and handover docs. |
+| Windows and POSIX launch | Extracted the project to a new folder and started fresh project volumes with Docker Desktop 2.34.0 Compose on Windows. The Python images installed dependencies from the registry. The web registry download stalled locally, so the verified production build installed the exact npm lock from a warm package cache. The PowerShell launcher and Git Bash launcher both completed repeat startup without duplicating data. Native macOS and Linux launch remain unverified. |
+| Browser and API | Edge checked sign-in, two fake publications, comparison, a two-part evidence response, a clickable PDF highlight, seeded extraction, first-revision approval, and Markdown and BibTeX downloads. The citation digest matched the source, the scoped OpenAPI schema returned through the proxy, and the reader fit a 390 px viewport. |
+| Database and regression suite | A separate PostgreSQL database migrated through revision 0007. Alembic reported no pending changes and 32 automated tests passed. |
+| Isolated restore | Backed up the seeded project after browser approval and restored it under a separate Compose project and port. The inventory matched two PDFs, two page renders and 22 passages. The same note, citation SHA-256 and approved Markdown bytes were available on the recovered stack. |
+| Local data and provider policy | The corpus consists of two bundled, redistributable PDFs and two fictional metadata records without DOI or external publication links. The seeded workflow needs no external model or metadata provider. The documented manual Crossref discovery path remains available after launch. |
+
+The initial build needs network access to the pinned container images and package registries. The demo exposes a loopback port and uses a generated owner secret. The independent scientific benchmark, OCR, granular erasure, independent security review and production deployment remain open. See [science and release criteria](AI_RESEARCH_METHODOLOGY.md#benchmark-and-release-gate).

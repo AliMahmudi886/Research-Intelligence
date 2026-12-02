@@ -19,7 +19,7 @@ from .workspace_api import register_workspace_routes
 from .models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 from .sources import Crossref, SourceError, load_manifest
 
-api = FastAPI(title="Research Intelligence", version="0.9.0", docs_url=None, redoc_url=None)
+api = FastAPI(title="Research Intelligence", version="0.10.0", docs_url=None, redoc_url=None)
 app = api
 owner_secret = os.environ["RESEARCH_OWNER_SECRET"]
 if len(owner_secret) < 32:
@@ -197,10 +197,15 @@ def lock_identity(db, identity):
         db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": identity})
 
 
+@api.get("/v1/openapi.json", include_in_schema=False)
+def versioned_openapi():
+    return api.openapi()
+
+
 @api.get("/v1/health")
 def health(db: DB):
     db.execute(text("SELECT 1"))
-    return {"status": "ready", "phase": 9}
+    return {"status": "ready", "phase": 10}
 
 
 @api.post("/v1/session")

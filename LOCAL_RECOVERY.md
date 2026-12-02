@@ -2,6 +2,8 @@
 
 These commands apply to the single-owner Docker Compose profile. Use Python 3.12 from the repository root and keep the original Compose project name, app revision and PostgreSQL major version with each snapshot. Run one maintenance operation at a time and confirm the Docker context and target. The workspace uses the repository directory as the default project name unless Compose has an explicit override. Use the existing name shown by `docker compose ls -a` or the explicit name originally used to start the workspace.
 
+For the demo launchers, the project name is `research-intelligence-demo` and the private config file is `.env.demo`. Pass `--env-file .env.demo` to direct Docker Compose commands. Before running the Python recovery tool, set `COMPOSE_ENV_FILES=.env.demo` for its Compose subprocess (`$env:COMPOSE_ENV_FILES = '.env.demo'` in PowerShell). An explicit `RESEARCH_PORT` process environment value can select a different loopback port for the restored project.
+
 ## Take a consistent backup
 
 Use a privately controlled destination on an encrypted volume with access limited to the owner. The backup consists of a PostgreSQL dump, an archive of database-referenced originals and page renders, and a SHA-256 manifest. The tool writes both archives in clear form **within** the supplied volume. Encryption, key recovery, copy retention and backup scheduling belong to the operator. Keep encryption keys separately. The owner sign-in secret stays in private configuration outside the snapshot.

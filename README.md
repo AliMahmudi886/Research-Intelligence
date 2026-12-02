@@ -1,6 +1,8 @@
 # Research Intelligence
 
-Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The local workspace includes search, reviewed evidence, comparison, research opportunities, versioned literature reviews and approved exports. Phase 9 verifies the local profile and adds an offline snapshot workflow.
+Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The local workspace includes search, reviewed evidence, comparison, research opportunities, versioned literature reviews and approved exports. The Phase 10 release packages a reproducible local demo with sample PDFs, a walkthrough and an offline snapshot workflow.
+
+**Download** the [demo ZIP from GitHub Releases](https://github.com/AliMahmudi886/Research-Intelligence/releases/download/v0.10.0-demo/research-intelligence-demo-v0.10.0-demo.zip), then follow the [demo quick start](DEMO.md).
 
 ## Run locally
 
@@ -14,7 +16,7 @@ if (-not (Test-Path .env)) {
 docker compose up --build -d
 ```
 
-If Docker Hub access blocks the default Python base, set `RESEARCH_PYTHON_IMAGE=mcr.microsoft.com/devcontainers/python:1-3.12-bookworm` in `.env` and retry. This alternative was used for Phase 3's isolated Compose verification.
+Compose uses digest-pinned PostgreSQL, Python and Node base images by default. The release was verified using the defaults. Developers can configure an alternate Python base with `RESEARCH_PYTHON_IMAGE`.
 
 Open [the workspace](http://127.0.0.1:8766/) and enter the value after the equals sign in `.env`. Keep that file private. The web service binds to loopback and proxies same-origin requests. PostgreSQL and FastAPI stay inside the Compose network. Set `RESEARCH_PORT` in `.env` if the default port is unavailable. Use this profile on a trusted local machine.
 
@@ -32,7 +34,7 @@ Use **Research opportunities** to attach reviewed passages to an experiment prop
 
 In **Literature review**, write a draft and attach permitted publication metadata or reviewed PDF passages. Review the saved version, confirm export rights and approve that revision to enable Markdown. Edits and changed sources require a new saved revision and approval. **Download library BibTeX** exports permitted bibliographic metadata directly.
 
-The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 9 gate](PHASE_9_GATE.md), [Phase 8 gate](PHASE_8_GATE.md), [Phase 7 gate](PHASE_7_GATE.md), [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
+The [API guide](API.md) includes examples and links to the local OpenAPI schema. Checks and known limits are in the [Phase 10 gate](PHASE_10_GATE.md), [Phase 9 gate](PHASE_9_GATE.md), [Phase 8 gate](PHASE_8_GATE.md), [Phase 7 gate](PHASE_7_GATE.md), [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
 
 ## Development verification
 

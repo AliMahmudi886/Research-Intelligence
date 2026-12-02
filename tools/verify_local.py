@@ -80,7 +80,7 @@ def percentiles(seconds):
 
 def seed(client, state_path):
     require(not state_path.exists(), "Use a fresh state filename")
-    require(client.request("/v1/health")["phase"] == 9, "Unexpected application version")
+    require(client.request("/v1/health")["status"] == "ready", "Application is not ready")
     client.request("/v1/projects", status=401)
     client.login()
     require(not client.request("/v1/projects"), "Use a freshly created, empty workspace")

@@ -1,0 +1,40 @@
+# Research Intelligence local demo
+
+The [v0.10.0-demo release](https://github.com/AliMahmudi886/Research-Intelligence/releases/tag/v0.10.0-demo) contains a runnable source ZIP and its SHA-256 checksum. Extract the entire ZIP into a new folder. The first launch needs Docker Desktop in Linux container mode on Windows or macOS, or Docker Engine with Docker Compose on Linux. It downloads the pinned base images and build dependencies. The seeded workflow runs locally and can be used without access to Crossref or another model or data service after the build.
+
+To verify the archive, compare the released SHA-256 file with `Get-FileHash -Algorithm SHA256 research-intelligence-demo-v0.10.0-demo.zip` in PowerShell, or `shasum -a 256 research-intelligence-demo-v0.10.0-demo.zip` in a POSIX shell.
+
+## Start and sign in
+
+In PowerShell, from the extracted folder:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-Demo.ps1
+```
+
+On macOS or Linux:
+
+```sh
+sh start-demo.sh
+```
+
+Open [the demo](http://127.0.0.1:8766/) after the launcher reports **Demo ready**. Open `.env.demo` with a local text editor and enter the value of `RESEARCH_OWNER_SECRET` on the sign-in screen. The launcher generates this secret on first use and reuses it on subsequent starts. Keep the file private and use the same extracted folder for later runs. The demo has its own Compose project and volumes.
+
+If the port is occupied, on the first Windows launch pass `-Port 8785` after the script name. To change it later on any platform, stop the demo, edit `RESEARCH_PORT` in `.env.demo` and start it again. Use the loopback address printed by the launcher.
+
+## Walk through the seeded project
+
+1. Open **Mosaic retrieval study (synthetic demo)**. The library has two fictional publications, Atlas and Beacon. Their PDF text, reported values and publication metadata were created for this demo.
+2. In **Search project evidence**, search for `Mosaic synthetic evaluation corpus`, or switch to **Ask from sources** and enter `Which Mosaic synthetic evaluation corpus?` on one line and `Unrecorded satellite readings` on another. Open the Atlas result in the PDF reader and inspect its highlighted region. The second question has insufficient evidence.
+3. In **Scientific evidence** inside the reader, open a seeded extraction and choose **Dataset** or **Limitation**. Inspect the PDF anchor before recording a review. Extraction proposals are seeded, and accepting them requires an explicit review. Open **Compare reviewed papers** to see how missing reviews and conflicting protocols affect comparison.
+4. Under **Literature review**, select **Mosaic demo literature review**. Read revision 1 and its two bibliographic citations. Confirm permission and approve that revision to enable **Download approved Markdown**. **Download library BibTeX** is available independently. Project notes include the same walkthrough in brief.
+
+| Evidence search | PDF passage and highlight |
+|---|---|
+| ![Evidence search results showing the two synthetic source records](docs/demo/evidence-search.png) | ![Bundled Atlas PDF with a cited passage highlighted](docs/demo/pdf-passage.png) |
+
+## Stop, inspect or recover
+
+On Windows run `powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-Demo.ps1 -Stop`. On macOS or Linux run `sh start-demo.sh stop`. Stopping keeps local changes. From the same folder, use `docker compose --env-file .env.demo -p research-intelligence-demo ps` or replace `ps` with `logs api worker parser` to investigate a startup error. The [local recovery guide](LOCAL_RECOVERY.md) covers backup, restore and erasure. It also explains how to pass the demo's private configuration to the recovery tool.
+
+The [OpenAPI schema](http://127.0.0.1:8766/v1/openapi.json) describes the metadata, document, research and workspace endpoints. [API usage and provider policy](API.md) includes example requests. The [handover checks](PHASE_10_GATE.md) record the tested environment and scope.
