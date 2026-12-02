@@ -1,6 +1,6 @@
 # Research Intelligence
 
-Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 8 build adds project notes, versioned literature reviews, explicit revision approval, Markdown downloads and library BibTeX to the local research workspace.
+Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The local workspace includes search, reviewed evidence, comparison, research opportunities, versioned literature reviews and approved exports. Phase 9 verifies the local profile and adds an offline snapshot workflow.
 
 ## Run locally
 
@@ -32,7 +32,7 @@ Use **Research opportunities** to attach reviewed passages to an experiment prop
 
 In **Literature review**, write a draft and attach permitted publication metadata or reviewed PDF passages. Review the saved version, confirm export rights and approve that revision to enable Markdown. Edits and changed sources require a new saved revision and approval. **Download library BibTeX** exports permitted bibliographic metadata directly.
 
-The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 8 gate](PHASE_8_GATE.md), [Phase 7 gate](PHASE_7_GATE.md), [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
+The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 9 gate](PHASE_9_GATE.md), [Phase 8 gate](PHASE_8_GATE.md), [Phase 7 gate](PHASE_7_GATE.md), [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
 
 ## Development verification
 
@@ -47,4 +47,4 @@ python -m unittest discover -s tests -v
 python -m uvicorn research.main:app --host 127.0.0.1 --port 8767 --no-access-log
 ```
 
-The tests insert synthetic data. Use a disposable database. From `web`, run `npm run build` and `npm run start -- --hostname 127.0.0.1 --port 8766`. The app uses the loopback API at port 8767 by default. Prefer Compose for document testing so that the parser is isolated from the network and private database. The native API/web commands alone do not start a PDF worker. Keep the database and document volumes together when restarting Compose. Backup and restore design is described in [security and privacy](SECURITY_AND_PRIVACY.md), with an operational drill planned for Phase 9.
+The tests insert synthetic data. Use a disposable database. From `web`, run `npm run build` and `npm run start -- --hostname 127.0.0.1 --port 8766`. The app uses the loopback API at port 8767 by default. Prefer Compose for document testing so that the parser is isolated from the network and private database. The native API/web commands alone do not start a PDF worker. Keep the database and document volumes together when restarting Compose. Use the [local recovery playbook](LOCAL_RECOVERY.md) for snapshot, restore, logical erasure and the synthetic drill. Benchmark scope and measured results are in the [Phase 9 gate](PHASE_9_GATE.md).

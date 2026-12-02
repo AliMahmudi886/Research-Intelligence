@@ -94,7 +94,10 @@ class MetadataIntegration(unittest.TestCase):
 
     def test_session_origin_and_cross_project_boundaries(self):
         self.assertEqual(self.client.get("/v1/projects").status_code, 401)
-        self.assertEqual(self.client.post("/v1/session", json={"secret": "wrong"}).status_code, 403)
+        forbidden = self.client.post("/v1/session", json={"secret": "wrong"})
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertEqual(forbidden.headers["Cache-Control"], "no-store")
+        self.assertEqual(forbidden.headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(self.client.post("/v1/session", json={"secret": "wrong"}, headers=self.headers).status_code, 401)
         self.sign_in()
         first, second = self.create_project(), self.create_project()

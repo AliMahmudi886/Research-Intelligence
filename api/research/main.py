@@ -19,7 +19,7 @@ from .workspace_api import register_workspace_routes
 from .models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 from .sources import Crossref, SourceError, load_manifest
 
-api = FastAPI(title="Research Intelligence", version="0.8.0", docs_url=None, redoc_url=None)
+api = FastAPI(title="Research Intelligence", version="0.9.0", docs_url=None, redoc_url=None)
 app = api
 owner_secret = os.environ["RESEARCH_OWNER_SECRET"]
 if len(owner_secret) < 32:
@@ -68,10 +68,10 @@ class ListInput(BaseModel):
 
 @api.middleware("http")
 async def local_origin(request: Request, call_next):
-    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        if request.headers.get("origin") != origin:
-            return Response(status_code=403)
-    response = await call_next(request)
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("origin") != origin:
+        response = Response(status_code=403)
+    else:
+        response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
@@ -200,7 +200,7 @@ def lock_identity(db, identity):
 @api.get("/v1/health")
 def health(db: DB):
     db.execute(text("SELECT 1"))
-    return {"status": "ready", "phase": 8}
+    return {"status": "ready", "phase": 9}
 
 
 @api.post("/v1/session")

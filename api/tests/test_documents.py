@@ -1,6 +1,7 @@
 import hashlib
 import io
 import os
+import subprocess
 import tempfile
 
 import unittest
@@ -78,6 +79,16 @@ class ParserTests(unittest.TestCase):
                         pixels = (round(x0 * page.width), round(y0 * page.height),
                                   round(x1 * page.width), round(y1 * page.height))
                         self.assertTrue(dark_pixels(image.crop(pixels)))
+
+    def test_parser_timeout_emits_bounded_error(self):
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "research.parser_daemon.subprocess.run", side_effect=subprocess.TimeoutExpired("parser", 120),
+        ) as child:
+            directory = Path(temporary)
+            process(directory)
+            self.assertEqual(child.call_args.kwargs["timeout"], 120)
+            self.assertEqual((directory / "error").read_bytes(), b"parser_timeout")
+            self.assertFalse((directory / "result.json").exists())
 
     def test_mixed_pages_and_file_rejections(self):
         result, _ = self.render(pdf_fixture(([(72, 730, "First page")], [])))

@@ -37,6 +37,8 @@ services:
     volumes:
       - document-data:/var/lib/research
     networks: [default, private-db]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -51,6 +53,8 @@ services:
       - document-data:/var/lib/research
       - parser-spool:/var/spool/research
     networks: [private-db]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     depends_on:
       migrate:
