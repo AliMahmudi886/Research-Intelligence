@@ -1,6 +1,6 @@
 # Research Intelligence
 
-Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 7 build adds research proposals, local prior-art screening, external search logs and scoped review to the project library, PDF reader, evidence search, comparison and evidence graph. Approved exports have their own implementation gate.
+Research Intelligence is a local workspace for discovering scientific papers, organizing a corpus and tracing publication records to their sources. The Phase 8 build adds project notes, versioned literature reviews, explicit revision approval, Markdown downloads and library BibTeX to the local research workspace.
 
 ## Run locally
 
@@ -30,7 +30,9 @@ Use **Compare reviewed papers** to inspect two papers and save a comparability d
 
 Use **Research opportunities** to attach reviewed passages to an experiment proposal. Record a local project search and screen the returned candidates, or log an external search you performed. A review can record evidence coverage and scope, and empty results leave novelty unverified.
 
-The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 7 gate](PHASE_7_GATE.md), [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
+In **Literature review**, write a draft and attach permitted publication metadata or reviewed PDF passages. Review the saved version, confirm export rights and approve that revision to enable Markdown. Edits and changed sources require a new saved revision and approval. **Download library BibTeX** exports permitted bibliographic metadata directly.
+
+The OpenAPI schema is at [`/v1/openapi.json`](http://127.0.0.1:8766/v1/openapi.json). Checks and known limits are in the [Phase 8 gate](PHASE_8_GATE.md), [Phase 7 gate](PHASE_7_GATE.md), [Phase 6 gate](PHASE_6_GATE.md), [Phase 5 gate](PHASE_5_GATE.md), [Phase 4 gate](PHASE_4_GATE.md), [Phase 3 gate](PHASE_3_GATE.md) and [Phase 2 gate](PHASE_2_GATE.md). The design and remaining stages are in [the roadmap](IMPLEMENTATION_ROADMAP.md).
 
 ## Development verification
 

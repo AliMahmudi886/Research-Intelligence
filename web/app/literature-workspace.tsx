@@ -1,0 +1,251 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+
+type Option = { id: string; label: string };
+type Note = { id: string; title: string; body: string; version: number };
+type Citation = { paper_id: string; passage_id: string | null };
+type Content = { title: string; body: string; citations: Citation[] };
+type Summary = { id: string; title: string; revision: number };
+type Source = Citation & {
+  bibliography: { title: string; doi: string | null; year: number | null };
+  document_id?: string; run_id?: string; page?: number; source_notice_count: number;
+};
+type Draft = Summary & {
+  digest: string; content: Content; sources_current: boolean; approved: boolean; sources: Source[];
+  history: { revision: number; digest: string; title: string; was_approved: boolean }[];
+};
+type Passage = { passage_id: string; page: number; excerpt: string };
+
+const messages: Record<string, string> = {
+  draft_revision_conflict: "A newer draft revision exists. Reopen this draft.",
+  draft_sources_changed: "Sources changed. Save a new revision and review it.",
+  draft_approval_required: "Approve this saved revision before downloading.",
+  citation_unavailable: "A citation is outside this project, unavailable, or superseded.",
+  note_version_conflict: "This note changed. Reload the notes before editing it.",
+};
+
+async function send<T>(url: string, method = "GET", data?: object): Promise<T> {
+  const response = await fetch(url, {
+    method, cache: "no-store", headers: data ? { "Content-Type": "application/json" } : undefined,
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(messages[result?.detail] || "The workspace request could not be completed.");
+  return result as T;
+}
+
+function sourceHref(project: string, source: Source) {
+  return "/?" + new URLSearchParams({
+    project, paper: source.paper_id, document: source.document_id || "",
+    run: source.run_id || "", passage: source.passage_id || "",
+  });
+}
+
+export default function LiteratureWorkspace({ project, papers }: { project: string; papers: Option[] }) {
+  const endpoint = "/v1/projects/" + project + "/workspace";
+  const [list, setList] = useState<Summary[]>([]);
+  const [active, setActive] = useState<Draft>();
+  const [create, setCreate] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    send<Summary[]>(endpoint + "/drafts").then(rows => { if (!cancelled) setList(rows); })
+      .catch(error => { if (!cancelled) setError(error.message); });
+    return () => { cancelled = true; };
+  }, [endpoint]);
+
+  async function action(path: string, data?: object) {
+    setBusy(true);
+    setError("");
+    try {
+      const row = await send<Draft>(endpoint + "/drafts" + path, data ? "POST" : "GET", data);
+      setActive(row);
+      setCreate(false);
+      if (data) setList(current => [{ id: row.id, title: row.content.title, revision: row.revision },
+        ...current.filter(item => item.id !== row.id)]);
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function download(path: string, name: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(endpoint + path, { cache: "no-store" });
+      if (!response.ok) {
+        const problem = await response.json().catch(() => null);
+        throw new Error(messages[problem?.detail] || "The download could not be completed.");
+      }
+      const href = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement("a");
+      anchor.href = href; anchor.download = name;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch (error) {
+      setError((error as Error).message);
+      if (active && path.endsWith("&digest=" + active.digest)) {
+        const updated = await send<Draft>(endpoint + "/drafts/" + active.id).catch(() => undefined);
+        if (updated) setActive(updated);
+      }
+    } finally { setBusy(false); }
+  }
+
+  return <>
+    <ProjectNotes endpoint={endpoint + "/notes"} />
+    <section className="panel comparison-panel literature-panel" aria-label="Literature review">
+      <h2>Literature review</h2>
+      <div className="actions">
+        {list.length > 0 && <label>Draft<select aria-label="Literature draft" value={active?.id || ""} disabled={busy}
+          onChange={event => {
+            if (event.target.value) void action("/" + event.target.value);
+            else setActive(undefined);
+          }}>
+          <option value="">Choose a draft</option>
+          {list.map(row => <option key={row.id} value={row.id}>{row.title} · revision {row.revision}</option>)}
+        </select></label>}
+        <button type="button" className="outline" aria-expanded={create} disabled={busy}
+          onClick={() => setCreate(!create)}>{create ? "Close new draft" : "New literature draft"}</button>
+        <button type="button" className="outline" disabled={busy || !papers.length}
+          onClick={() => download("/bibliography", "project-library.bib")}>Download library BibTeX</button>
+      </div>
+      {error && <p role="alert" className="message">{error}</p>}
+      {create && <DraftForm endpoint={endpoint} papers={papers} busy={busy} submit={data => action("", data)} />}
+      {active && <div className="literature-current">
+        <h3>{active.content.title}</h3>
+        <p>Revision {active.revision} · {active.approved ? "Approved" : "Unapproved"}</p>
+        <p className="muted review-digest">{active.digest}</p>
+        {!active.sources_current && <p role="status">The source snapshot changed. Save a new revision to review it.</p>}
+        <div className="literature-preview" aria-label="Saved draft text">{active.content.body}</div>
+        {active.sources.length > 0 && <ol>{active.sources.map((row, i) => <li key={i}>
+          {row.bibliography.title}{row.bibliography.year && " · " + row.bibliography.year}
+          {row.passage_id && <> · <a href={sourceHref(project, row)}>Open source · page {row.page}</a></>}
+          {row.source_notice_count > 0 && " · Source notice recorded"}
+        </li>)}</ol>}
+        {!active.approved && active.sources_current && <form key={active.digest} onSubmit={event => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          if (fields.get("rights")) void action("/" + active.id + "/approval", {
+            revision: active.revision, digest: active.digest, rights_attested: true,
+          });
+        }}>
+          <label className="check"><input name="rights" type="checkbox" required />
+            I reviewed this saved revision and have permission to export its text.
+          </label>
+          <button disabled={busy}>Approve saved revision</button>
+        </form>}
+        <div className="actions">
+          <button type="button" className="outline" disabled={busy} onClick={() => action("/" + active.id)}>Refresh draft</button>
+          <button type="button" disabled={busy || !active.approved} onClick={() => download(
+            "/drafts/" + active.id + "/markdown?revision=" + active.revision + "&digest=" + active.digest,
+            "literature-review-r" + active.revision + ".md",
+          )}>Download approved Markdown</button>
+        </div>
+        <details><summary>Edit and save a new revision</summary>
+          <DraftForm key={active.digest} endpoint={endpoint} papers={papers} busy={busy}
+            existing={active} submit={data => action("/" + active.id + "/revisions", data)} />
+        </details>
+        <details><summary>Revision history</summary>
+          <ol>{active.history.map(row => <li key={row.revision}>Revision {row.revision} · {row.title}
+            {row.was_approved && " · Approval recorded"}</li>)}</ol>
+        </details>
+      </div>}
+      <details>
+        <summary>Workspace and export settings</summary>
+        <p>Local workspace. Markdown uses authored text and citation links. Library BibTeX includes permitted bibliographic metadata.</p>
+      </details>
+    </section>
+  </>;
+}
+
+function DraftForm({ endpoint, papers, existing, busy, submit }: {
+  endpoint: string; papers: Option[]; existing?: Draft; busy: boolean; submit: (data: object) => void;
+}) {
+  const [paper, setPaper] = useState("");
+  const [passage, setPassage] = useState("");
+  const [options, setOptions] = useState<Passage[]>([]);
+  const [allowed, setAllowed] = useState(false);
+  const [citations, setCitations] = useState(existing?.content.citations || []);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    setOptions([]); setPassage(""); setAllowed(false); setError("");
+    if (paper) send<{ passages: Passage[] }>(endpoint + "/citation-options?" + new URLSearchParams({ paper_id: paper }))
+      .then(rows => { if (!cancelled) { setOptions(rows.passages); setAllowed(true); } })
+      .catch(error => { if (!cancelled) setError(error.message); });
+    return () => { cancelled = true; };
+  }, [endpoint, paper]);
+
+  return <form className="literature-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    submit({ title: fields.get("title"), body: fields.get("body"), expected_revision: existing?.revision || 0, citations });
+  }}>
+    <label>Draft title<input aria-label="Draft title" name="title" maxLength={160} defaultValue={existing?.content.title} required /></label>
+    <label>Draft text<textarea aria-label="Draft text" name="body" maxLength={24000} defaultValue={existing?.content.body} required /></label>
+    <fieldset><legend>Citations</legend>
+      <label>Citation paper<select aria-label="Citation paper" value={paper} onChange={event => setPaper(event.target.value)}>
+        <option value="">Choose a paper</option>
+        {papers.map(row => <option value={row.id} key={row.id}>{row.label}</option>)}
+      </select></label>
+      <label>Citation passage<select aria-label="Citation passage" value={passage} onChange={event => setPassage(event.target.value)}>
+        <option value="">Publication metadata</option>
+        {options.map(row => <option value={row.passage_id} key={row.passage_id}>Page {row.page} · {row.excerpt}</option>)}
+      </select></label>
+      {error && <p role="alert">{error}</p>}
+      <button className="outline" type="button" disabled={!allowed || citations.length >= 30} onClick={() => {
+        if (!citations.some(ref => ref.paper_id === paper && ref.passage_id === (passage || null))) {
+          setCitations([...citations, { paper_id: paper, passage_id: passage || null }]);
+        }
+      }}>Attach citation</button>
+      <ol>{citations.map((row, index) => <li key={row.paper_id + row.passage_id}>
+        {papers.find(paper => paper.id === row.paper_id)?.label || "Stored publication"}
+        {row.passage_id && " · Reviewed passage"}{" "}
+        <button className="outline" type="button" onClick={() => setCitations(citations.filter((_, n) => n !== index))}>
+          Remove citation
+        </button>
+      </li>)}</ol>
+    </fieldset>
+    <button disabled={busy}>{existing ? "Save new revision" : "Save literature draft"}</button>
+  </form>;
+}
+
+function ProjectNotes({ endpoint }: { endpoint: string }) {
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [selected, setSelected] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function reload() {
+    try { setNotes(await send<Note[]>(endpoint)); }
+    catch (error) { setError((error as Error).message); }
+  }
+  useEffect(() => { void reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [endpoint]);
+  const active = notes.find(row => row.id === selected);
+  return <section className="panel comparison-panel literature-panel" aria-label="Project notes">
+    <h2>Project notes</h2>
+    <label>Note<select aria-label="Project note" value={selected} onChange={event => setSelected(event.target.value)}>
+      <option value="">New note</option>
+      {notes.map(note => <option value={note.id} key={note.id}>{note.title}</option>)}
+    </select></label>
+    {error && <p role="alert" className="message">{error}</p>}
+    <form className="literature-form" key={selected + ":" + (active?.version || 0)} onSubmit={async event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      setBusy(true); setError("");
+      try {
+        const row = await send<Note>(active ? endpoint + "/" + active.id : endpoint, active ? "PUT" : "POST", {
+          title: fields.get("title"), body: fields.get("body"), expected_version: active?.version || 0,
+        });
+        setNotes(current => [row, ...current.filter(note => note.id !== row.id)]);
+        setSelected(row.id);
+      } catch (error) { setError((error as Error).message); }
+      finally { setBusy(false); }
+    }}>
+      <label>Note title<input aria-label="Note title" name="title" maxLength={160} defaultValue={active?.title} required /></label>
+      <label>Note text<textarea aria-label="Note text" name="body" maxLength={24000} defaultValue={active?.body} required /></label>
+      <div className="actions"><button disabled={busy}>Save project note</button>
+        <button className="outline" type="button" disabled={busy} onClick={() => reload()}>Reload notes</button></div>
+    </form>
+  </section>;
+}

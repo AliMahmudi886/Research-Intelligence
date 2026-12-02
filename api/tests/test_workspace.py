@@ -1,0 +1,141 @@
+import os
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+from fastapi.testclient import TestClient
+from pybtex.database import parse_string
+from sqlalchemy import select
+
+import test_comparison
+from research import main
+from research.document_models import Document, ParseRun
+from research.models import LibraryItem
+from research.workspace_models import WorkspaceExport
+
+
+class WorkspaceWorkflow(unittest.TestCase):
+    new_project = test_comparison.ComparisonWorkflow.new_project
+    remove_projects = test_comparison.ComparisonWorkflow.remove_projects
+    paper = test_comparison.ComparisonWorkflow.paper
+    add_run = test_comparison.ComparisonWorkflow.add_run
+    reviewed_paper = test_comparison.ComparisonWorkflow.reviewed_paper
+    metadata = test_comparison.ComparisonWorkflow.metadata
+
+    def setUp(self):
+        self.client = TestClient(main.app)
+        self.addCleanup(self.client.close)
+        self.origin = {"Origin": main.origin}
+        signed = self.client.post("/v1/session", json={"secret": os.environ["RESEARCH_OWNER_SECRET"]}, headers=self.origin)
+        self.assertEqual(signed.status_code, 200)
+        self.project = self.new_project()
+        self.base = f"/v1/projects/{self.project}/workspace"
+
+    def post(self, url, data):
+        return self.client.post(url, headers=self.origin, json=data)
+
+    def draft(self, citations=()):
+        response = self.post(self.base + "/drafts", {
+            "title": "Synthetic review", "body": "Original discussion [1].\n<script>Example</script>",
+            "citations": list(citations),
+        })
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def approval(self, path, item, attested=True):
+        return self.post(path + "/approval", {
+            "revision": item["revision"], "digest": item["digest"], "rights_attested": attested,
+        })
+
+    def export(self, path, item):
+        return self.client.get(path + "/markdown", params={"revision": item["revision"], "digest": item["digest"]})
+
+    def test_exact_approval_markdown_and_revision_conflict(self):
+        paper, anchors, _ = self.reviewed_paper(number=91, failed=True)
+        reference = {"paper_id": paper, "passage_id": anchors[2]}
+        row = self.draft([reference])
+        path = self.base + "/drafts/" + row["id"]
+        self.assertEqual(self.export(path, row).json()["detail"], "draft_approval_required")
+        self.assertEqual(self.approval(path, row, False).status_code, 422)
+        tampered = {**row, "digest": "1" * 64}
+        self.assertEqual(self.approval(path, tampered).status_code, 409)
+        self.assertTrue(self.approval(path, row).json()["approved"])
+        file = self.export(path, row)
+        self.assertEqual(file.status_code, 200, file.text)
+        self.assertIn("literature-review-r1.md", file.headers["content-disposition"])
+        self.assertEqual(file.headers["cache-control"], "no-store")
+        self.assertIn("Original discussion", file.text)
+        self.assertNotIn("<script>", file.text)
+        self.assertIn("Local passage", file.text)
+        self.assertIn(anchors[2], file.text)
+        self.assertNotIn("Calibration failed on the held-out test split.", file.text)
+        payload = {"title": "Changed draft", "body": "New content", "citations": [reference], "expected_revision": 1}
+        with ThreadPoolExecutor(2) as pool:
+            outcomes = list(pool.map(lambda _: self.post(path + "/revisions", payload), range(2)))
+        self.assertEqual(sorted(row.status_code for row in outcomes), [201, 409])
+        latest = next(outcome.json() for outcome in outcomes if outcome.status_code == 201)
+        self.assertFalse(latest["approved"])
+        self.assertEqual(self.export(path, row).status_code, 409)
+        self.assertEqual(self.export(path, latest).json()["detail"], "draft_approval_required")
+        self.assertTrue(latest["history"][-1]["was_approved"])
+
+    def test_changes_to_rights_and_source_invalidate_exports(self):
+        paper, anchors, _ = self.reviewed_paper(number=91, failed=True)
+        cited = self.draft([{"paper_id": paper, "passage_id": anchors[2]}])
+        metadata_only = self.draft([{"paper_id": paper}])
+        first = self.base + "/drafts/" + cited["id"]
+        second = self.base + "/drafts/" + metadata_only["id"]
+        self.assertEqual(self.approval(first, cited).status_code, 200)
+        self.assertEqual(self.approval(second, metadata_only).status_code, 200)
+        with main.Session(main.engine) as db, db.begin():
+            db.get(Document, cited["sources"][0]["document_id"]).rights_basis = "revoked_fixture"
+        self.assertEqual(self.export(first, cited).json()["detail"], "draft_sources_changed")
+        self.assertEqual(self.export(second, metadata_only).status_code, 200)
+        self.metadata(paper, **{"update-to": [{"type": "correction"}]})
+        self.assertEqual(self.export(second, metadata_only).json()["detail"], "draft_sources_changed")
+        self.assertFalse(self.client.get(second).json()["approved"])
+        self.metadata(paper, **{"update-to": [{"type": "retraction"}]})
+        attempt = self.post(second + "/revisions", {"title": "Renewed", "body": "Own words.",
+                                                     "citations": [{"paper_id": paper}], "expected_revision": 1})
+        self.assertEqual(attempt.status_code, 422)
+
+    def test_bibtex_metadata_and_audit_in_real_parser(self):
+        paper, _, _ = self.paper(title="Synthetic paper & experiments {2024}_#", year=2024)
+        self.metadata(paper, author=[{"given": "Jane", "family": "Doe"}, {"given": "Jan", "family": "Šimek"}],
+                      **{"container-title": ["Journal of Test & Evidence"]})
+        excluded, _, _ = self.paper(title="Excluded work", screening="excluded")
+        response = self.client.get(self.base + "/bibliography")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("Excluded work", response.text)
+        self.assertIn("project-library.bib", response.headers["content-disposition"])
+        parsed = parse_string(response.text, "bibtex")
+        self.assertEqual(len(parsed.entries), 1)
+        entry = next(iter(parsed.entries.values()))
+        self.assertEqual(entry.type, "article")
+        self.assertEqual(entry.fields["year"], "2024")
+        self.assertEqual(len(entry.persons["author"]), 2)
+        self.assertIn("Šimek", str(entry.persons["author"][1]))
+        self.assertIn("10.1000/", entry.fields["doi"])
+        self.assertEqual(self.client.get(self.base + "/bibliography", params={"paper_id": excluded}).status_code, 404)
+        with main.Session(main.engine) as db, db.begin():
+            db.get(LibraryItem, (self.project, paper)).rights_basis = "revoked_fixture"
+            events = db.scalars(select(WorkspaceExport).where(WorkspaceExport.project_id == self.project)).all()
+            self.assertEqual([(row.format, len(row.digest)) for row in events], [("bibtex", 64)])
+        self.assertEqual(self.client.get(self.base + "/bibliography", params={"paper_id": paper}).status_code, 404)
+
+    def test_notes_and_drafts_remain_project_scoped(self):
+        row = self.post(self.base + "/notes", {"title": "Note", "body": "Version one"}).json()
+        path = f"{self.base}/notes/{row['id']}"
+        changed = self.client.put(path, headers=self.origin, json={
+            "title": "Note", "body": "Version two", "expected_version": 1,
+        })
+        self.assertEqual(changed.json()["version"], 2)
+        self.assertEqual(self.client.put(path, headers=self.origin, json={
+            "title": "Note", "body": "Conflicting version", "expected_version": 1,
+        }).status_code, 409)
+        draft = self.draft()
+        other = self.new_project()
+        foreign, _, _ = self.paper(project=other)
+        self.assertEqual(self.client.get((self.base + "/drafts/" + draft["id"]).replace(self.project, other)).status_code, 404)
+        response = self.post(self.base + "/drafts", {"title": "Invalid", "body": "Invalid citation",
+                                                      "citations": [{"paper_id": foreign}]})
+        self.assertEqual(response.status_code, 422)

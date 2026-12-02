@@ -15,10 +15,11 @@ from .evidence_api import register_evidence_routes
 from .search_api import register_search_routes
 from .comparison_api import register_comparison_routes
 from .opportunities_api import register_opportunity_routes
+from .workspace_api import register_workspace_routes
 from .models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 from .sources import Crossref, SourceError, load_manifest
 
-api = FastAPI(title="Research Intelligence", version="0.7.0", docs_url=None, redoc_url=None)
+api = FastAPI(title="Research Intelligence", version="0.8.0", docs_url=None, redoc_url=None)
 app = api
 owner_secret = os.environ["RESEARCH_OWNER_SECRET"]
 if len(owner_secret) < 32:
@@ -199,7 +200,7 @@ def lock_identity(db, identity):
 @api.get("/v1/health")
 def health(db: DB):
     db.execute(text("SELECT 1"))
-    return {"status": "ready", "phase": 7}
+    return {"status": "ready", "phase": 8}
 
 
 @api.post("/v1/session")
@@ -398,3 +399,4 @@ register_evidence_routes(api, session, owner, scoped_project, lock_identity, evi
 register_search_routes(api, session, owner, scoped_project, canonical_metadata, observation_events)
 register_comparison_routes(api, session, owner, scoped_project, lock_identity, canonical_metadata, observation_events)
 register_opportunity_routes(api, session, owner, scoped_project, lock_identity, canonical_metadata, observation_events)
+register_workspace_routes(api, session, owner, scoped_project, lock_identity, canonical_metadata, observation_events, origin)

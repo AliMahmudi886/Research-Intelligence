@@ -4,6 +4,7 @@ import "./evidence.css";
 import "./research.css";
 import "./comparison.css";
 import "./opportunities.css";
+import "./literature.css";
 
 export const metadata: Metadata = {
   title: "Research Intelligence",

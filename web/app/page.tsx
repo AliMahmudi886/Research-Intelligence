@@ -5,6 +5,7 @@ import DocumentReader, { type Anchor, readAnchor } from "./document-reader";
 import ProjectResearch from "./project-research";
 import ComparisonWorkspace from "./comparison-workspace";
 import Opportunities from "./opportunities";
+import LiteratureWorkspace from "./literature-workspace";
 
 type Project = { id: string; name: string; question: string; criteria: string };
 type Fields = {
@@ -267,6 +268,8 @@ function Workspace({ project, saveProject, anchor }: {
     <ComparisonWorkspace project={project.id} papers={(papers || []).filter(paper => paper.screening !== "excluded")
       .map(paper => ({ id: paper.id, label: title(paper.fields) }))} />
     <Opportunities project={project.id} papers={(papers || []).filter(paper => paper.screening !== "excluded")
+      .map(paper => ({ id: paper.id, label: title(paper.fields) }))} />
+    <LiteratureWorkspace project={project.id} papers={(papers || []).filter(paper => paper.screening !== "excluded")
       .map(paper => ({ id: paper.id, label: title(paper.fields) }))} />
     <div className="grid">
       <section className="panel" aria-busy={busy}>
