@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "state": "metadata_candidates_only",
+  "description": "Publisher identifiers and bibliographic facts documented in Phase 1. No PDFs or excerpts included.",
+  "records": [
+    {
+      "id": "2020.emnlp-main.750",
+      "DOI": "10.18653/v1/2020.emnlp-main.750",
+      "title": ["Evaluating the Factual Consistency of Abstractive Text Summarization"],
+      "published": {"date-parts": [[2020]]},
+      "URL": "https://aclanthology.org/2020.emnlp-main.750/",
+      "rights_note": "Publisher policy reference only; document eligibility pending individual review."
+    },
+    {
+      "id": "2020.acl-main.450",
+      "DOI": "10.18653/v1/2020.acl-main.450",
+      "title": ["Asking and Answering Questions to Evaluate the Factual Consistency of Summaries"],
+      "published": {"date-parts": [[2020]]},
+      "URL": "https://aclanthology.org/2020.acl-main.450/",
+      "rights_note": "Publisher policy reference only; document eligibility pending individual review."
+    },
+    {
+      "id": "2021.tacl-1.24",
+      "DOI": "10.1162/tacl_a_00373",
+      "title": ["SummEval: Re-evaluating Summarization Evaluation"],
+      "published": {"date-parts": [[2021]]},
+      "type": "journal-article",
+      "URL": "https://aclanthology.org/2021.tacl-1.24/",
+      "rights_note": "Publisher policy reference only; document eligibility pending individual review."
+    }
+  ]
+}

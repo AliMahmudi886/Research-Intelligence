@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: research
+      POSTGRES_PASSWORD: local_database_only
+      POSTGRES_DB: research
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U research -d research"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql+psycopg://research:local_database_only@db/research
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql+psycopg://research:local_database_only@db/research
+      RESEARCH_OWNER_SECRET: ${RESEARCH_OWNER_SECRET:?Set a local owner secret}
+      RESEARCH_ORIGIN: http://127.0.0.1:${RESEARCH_PORT:-8766}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  web:
+    build: ./web
+    environment:
+      RESEARCH_API_URL: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${RESEARCH_PORT:-8766}:3000"
+volumes:
+  postgres-data:
