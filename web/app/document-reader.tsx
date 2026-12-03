@@ -191,6 +191,8 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
   const [error, setError] = useState("");
   const [annotationBusy, setAnnotationBusy] = useState(false);
   const passageRequest = useRef(0);
+  const mark = useRef<HTMLSpanElement>(null);
+  const [copyResult, setCopyResult] = useState<{ id: string; message: string }>();
 
   useEffect(() => {
     let cancelled = false;
@@ -235,6 +237,23 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
     finally { setAnnotationBusy(false); }
   }
 
+  function changePage(next: number) {
+    ++passageRequest.current;
+    setEvidence(undefined);
+    setNumber(next);
+  }
+
+  async function copyPassage(id: string) {
+    const url = new URL("/?" + new URLSearchParams({ ...base, passage: id }), window.location.origin);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setCopyResult({ id, message: "Link copied." });
+    } catch {
+      setCopyResult({ id, message: "Clipboard unavailable. Use the permanent link below." });
+    }
+  }
+
+  const pageIndex = summaries.findIndex(item => item.number === number);
   const current = page?.number === number ? page : undefined;
   const selected = evidence?.page_number === number ? evidence : undefined;
   const warnings: Record<string, string> = {
@@ -247,13 +266,17 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
     {error && <p role="alert" className="message">{error}</p>}
     <div className="reader-grid">
     <div className="reader-stage">
-    {summaries.length > 0 && <label className="reader-page-control">PDF page<select aria-label="PDF page" value={number} onChange={event => {
-      ++passageRequest.current;
-      setEvidence(undefined);
-      setNumber(Number(event.target.value));
-    }}>
-      {summaries.map(item => <option key={item.number} value={item.number}>{item.number} of {summaries.length}</option>)}
-    </select></label>}
+    {summaries.length > 0 && <div className="reader-page-control">
+      <label>PDF page<select aria-label="PDF page" value={number} onChange={event => changePage(Number(event.target.value))}>
+        {summaries.map(item => <option key={item.number} value={item.number}>{item.number} of {summaries.length}</option>)}
+      </select></label>
+      {summaries.length > 1 && <div className="actions">
+        <button type="button" className="outline" disabled={pageIndex <= 0}
+          onClick={() => changePage(summaries[pageIndex - 1].number)}>Previous</button>
+        <button type="button" className="outline" disabled={pageIndex < 0 || pageIndex >= summaries.length - 1}
+          onClick={() => changePage(summaries[pageIndex + 1].number)}>Next</button>
+      </div>}
+    </div>}
     {current && <>
       {warnings[current.quality] && <p role="status">{warnings[current.quality]}</p>}
       <div className="pdf-preview">
@@ -261,7 +284,7 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={endpoint + "/pages/" + number + "/image"} alt={"Source PDF page " + number}
           width={current.width} height={current.height} />
-        {selected?.boxes.map(([x0, y0, x1, y1], index) => <span aria-hidden="true" key={index}
+        {selected?.boxes.map(([x0, y0, x1, y1], index) => <span aria-hidden="true" key={index} ref={index === 0 ? mark : undefined}
           className="pdf-region" style={{
             left: x0 * 100 + "%", top: y0 * 100 + "%", width: (x1 - x0) * 100 + "%", height: (y1 - y0) * 100 + "%",
           }} />)}
@@ -270,10 +293,16 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
     </div>
     <aside className="panel reader-context" aria-label="Passage details">
       {selected ? <div className="passage-note">
-        <h3>Selected passage</h3>
+        <h3>Selected passage · page {selected.page_number}</h3>
         <blockquote>{selected.excerpt}</blockquote>
-        {!selected.boxes.length && <p>Source region unavailable for this passage.</p>}
-        <a href={"/?" + new URLSearchParams({ ...base, passage: selected.id })}>Permanent passage link</a>
+        {selected.boxes.length ? <button type="button" onClick={() => mark.current?.scrollIntoView({ block: "center" })}>
+          Jump to highlight
+        </button> : <p>The passage is on this page. Its exact position is unavailable.</p>}
+        <div className="actions passage-actions">
+          <button type="button" className="outline" onClick={() => void copyPassage(selected.id)}>Copy passage link</button>
+          <a href={"/?" + new URLSearchParams({ ...base, passage: selected.id })}>Permanent link</a>
+        </div>
+        {copyResult?.id === selected.id && <p role="status" className="muted">{copyResult.message}</p>}
         {!!selected.annotations.length && <ul>
           {selected.annotations.map(note => <li key={note.id}>{note.body}</li>)}
         </ul>}
@@ -283,7 +312,9 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
             <button disabled={annotationBusy}>Save annotation</button>
           </form>
         </details>
-      </div> : <h3>Page passages</h3>}
+      </div> : <><h3>Page passages</h3>
+        {!!current?.passages.length && <p className="muted">Select a passage to see where it appears on the page.</p>}
+      </>}
       {current && current.passages.length > 0 && <details open={!selected || undefined}>
         <summary>Extracted passages</summary>
         <ol className="passages">{current.passages.map(passage => <li key={passage.id}>

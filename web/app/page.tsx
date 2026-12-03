@@ -366,20 +366,29 @@ function Workspace({ project, saveProject, anchor }: {
           </div>
         </header>
         <div className="evidence-dashboard">
-          <ProjectResearch project={project.id} lists={lists} demo={demo}
-            onOpenCitation={citation => openReader(citation.paper, citation)} />
+          <ProjectResearch project={project.id} lists={lists} demo={demo} paperCount={papers?.length}
+            onOpenLibrary={() => navigate("library")} onOpenCitation={citation => openReader(citation.paper, citation)} />
           <aside className="panel library-preview" aria-label="Project papers">
             <div className="section-icon"><Glyph icon="library" /></div>
             <h2>Project papers</h2>
             <p className="muted">{papers ? `${papers.length} saved ${papers.length === 1 ? "paper" : "papers"}` : "Loading library…"}</p>
-            {shown?.length ? <ul>
-              {shown.slice(0, 3).map(paper => <li key={paper.id}>
+            {papers?.length ? <ul>
+              {papers.slice(0, 3).map(paper => <li key={paper.id}>
                 <button type="button" onClick={() => openReader(paper.id)}>
                   <span>{title(paper.fields)}</span><Glyph icon="arrow" />
                 </button>
               </li>)}
             </ul> : null}
-            <button type="button" className="outline" onClick={() => navigate("library")}>Browse library</button>
+            {!!papers?.length && <button type="button" className="outline" onClick={() => navigate("library")}>Browse library</button>}
+            <details className="quick-guide" lang="fa" dir="rtl">
+              <summary>راهنمای فارسی</summary>
+              <ol>
+                <li>{demo ? <>با <bdi>Try sample search</bdi> شروع کن تا نمونهٔ جست‌وجو را ببینی.</> :
+                  <>از <bdi>Paper library</bdi> مقاله‌ای ذخیره کن و PDF آن را اضافه کن.</>}</li>
+                <li>برای یافتن متن، کلیدواژه بنویس یا با <bdi>Ask a question</bdi> سؤال کوتاه بپرس.</li>
+                <li>روی نتیجه بزن تا متن برجسته را روی صفحهٔ PDF ببینی.</li>
+              </ol>
+            </details>
           </aside>
         </div>
       </div>
@@ -398,7 +407,8 @@ function Workspace({ project, saveProject, anchor }: {
       </div>
       <div className="grid library-grid" hidden={!!reader || section !== "library"}>
       <section className="panel" aria-busy={busy}>
-        <h2>Discover papers</h2>
+        <h2>Find and save papers</h2>
+        <p className="muted">Search by title or DOI, then save a result to this project.</p>
         <form onSubmit={discover}>
           <div className="search-row">
             <label>Search by<select aria-label="Search by" value={mode} onChange={event => setMode(event.target.value)}>
@@ -448,7 +458,8 @@ function Workspace({ project, saveProject, anchor }: {
           {lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
         </select></label>}
         {shown === undefined ? <p role="status">Loading papers…</p> :
-          shown.length === 0 ? <p>{selectedList ? "This list is empty." : "Save a paper to start your library."}</p> :
+          shown.length === 0 ? <p className="search-empty">{selectedList ? "This list is empty. Choose All papers to see your full library." :
+            "Use Find and save papers to add a publication. Then open its PDF reader to attach the file."}</p> :
           <ul className="cards">{shown.map(paper => <li key={paper.id}>
             <h3>{title(paper.fields)}</h3>
             <p className="muted">{paper.sources.some(source => source.provider === "demo_fixture") ? "Synthetic demo fixture" : "Source metadata"} · {paper.fields.published?.["date-parts"]?.[0]?.[0] ?? "Year unavailable"}</p>

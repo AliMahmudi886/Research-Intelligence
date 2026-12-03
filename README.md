@@ -26,7 +26,7 @@ Open **PDF reader** on a saved paper, select an authorized text-native PDF and c
 
 Under **Scientific evidence** in the PDF reader, generate proposals for the current parse. Select a field, inspect its source, and save a decision with attribution and rationale. The reviewed summary reflects current accepted decisions. Older decisions remain available in the review history. Label-based extraction runs locally.
 
-Use **Search project evidence** for text in the current project. **Search passages** accepts keywords or an exact phrase. **Ask from sources** accepts one short question per line and shows matching, cited passages and parts with insufficient evidence. The reading-list and year filters set the search scope. Run traces retain scope and passage IDs.
+Use **Find evidence in your PDFs** for text in the current project. **Search by keyword** accepts keywords or an exact phrase. **Ask a question** accepts one short question per line and shows how many questions have matching source passages. The reading-list and year filters set the search scope. Run traces retain scope and passage IDs.
 
 Use **Compare reviewed papers** to inspect two papers and save a comparability decision with source passages. **Explore evidence relationships** shows citation paths, chronology and relationships with provenance. For papers saved in earlier versions, **Check Crossref** refreshes deposited citation metadata where Crossref has it.
 
