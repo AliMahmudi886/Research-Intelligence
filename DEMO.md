@@ -35,6 +35,8 @@ If you already run an older demo, keep the same Compose project and private `.en
 |---|---|
 | ![Evidence search results showing the two synthetic source records](docs/demo/evidence-search.png) | ![Bundled Atlas PDF with a cited passage highlighted](docs/demo/pdf-passage.png) |
 
+To add a document to a separate project, open **Paper library**, find a publication and choose **Save and open PDF reader**. Select a PDF and confirm permission to process it. When **PDF ready** appears, use **Search project PDFs** to look for text. The library shows whether each paper still needs a PDF.
+
 ## Stop, inspect or recover
 
 On Windows run `powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-Demo.ps1 -Stop`. On macOS or Linux run `sh start-demo.sh stop`. Stopping keeps local changes. From the same folder, use `docker compose --env-file .env.demo -p research-intelligence-demo ps` or replace `ps` with `logs api worker parser` to investigate a startup error. The [local recovery guide](LOCAL_RECOVERY.md) covers backup, restore and erasure. It also explains how to pass the demo's private configuration to the recovery tool.

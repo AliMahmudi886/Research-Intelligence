@@ -66,8 +66,8 @@ function readable(run?: Run) {
   return run?.state === "ready" || run?.state === "partial";
 }
 
-export default function DocumentReader({ project, paper, anchor, sourceRevision }: {
-  project: string; paper: string; anchor?: Anchor; sourceRevision: string;
+export default function DocumentReader({ project, paper, anchor, sourceRevision, onSearch }: {
+  project: string; paper: string; anchor?: Anchor; sourceRevision: string; onSearch: () => void;
 }) {
   const [documents, setDocuments] = useState<Doc[] | null>(null);
   const [documentId, setDocumentId] = useState(anchor?.document || "");
@@ -147,12 +147,13 @@ export default function DocumentReader({ project, paper, anchor, sourceRevision 
 
   return <section className="document-reader" aria-label="PDF reader">
     {documents === null && !error && <p role="status">Loading PDF…</p>}
-    {documents?.length === 0 && <p className="reader-empty">This paper has no PDF. Add an authorized file below.</p>}
+    {documents?.length === 0 && <p className="reader-empty">This paper is saved in your library. Add an authorized PDF to open its pages and search its text.</p>}
     {error && <p role="alert" className="message">{error}</p>}
     <details className="reader-management" open={documents?.length === 0 || undefined}>
       <summary>{document ? "Manage PDFs and processing" : "Upload a PDF"}</summary>
       <form onSubmit={upload}>
         <label>Authorized PDF<input name="pdf" type="file" accept="application/pdf,.pdf" required /></label>
+        <p className="muted upload-help">Maximum 25 MiB. A PDF with selectable text works best for search.</p>
       <label className="check"><input name="right" type="checkbox" required />
         I have permission to store and process this PDF in this workspace.
       </label>
@@ -174,7 +175,14 @@ export default function DocumentReader({ project, paper, anchor, sourceRevision 
           onClick={() => reprocess(document)}>Reprocess PDF</button>
       </div>}
     </details>
-    {run && !readable(run) && <p role="status">{labels[run.state]}{run.error && " · " + (errors[run.error] || run.error)}</p>}
+    {run && !readable(run) && <p role="status" className="reader-empty">
+      {run.state === "queued" || run.state === "processing" ?
+        "PDF received. The reader opens automatically when processing finishes." :
+        "PDF processing failed. " + (run.error ? (errors[run.error] || "Try another PDF or reprocess this file.") : "Try another PDF or reprocess this file.")}
+    </p>}
+    {run?.state === "ready" && !anchor && <div className="actions reader-next-step">
+      <span>PDF ready</span><button className="outline" type="button" onClick={onSearch}>Search project PDFs</button>
+    </div>}
     {document && run && readable(run) && <RunReader key={run.id} endpoint={endpoint + "/" + document.id + "/runs/" + run.id}
       anchor={anchor?.document === document.id && anchor.run === run.id ? anchor.passage : undefined}
       base={{ project, paper, document: document.id, run: run.id }} sourceRevision={sourceRevision} />}

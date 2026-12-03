@@ -110,6 +110,18 @@ def register_document_routes(api, session_dependency, owner_dependency, project_
             raise
         return document_view(db, document)
 
+    @api.get("/v1/projects/{project_id}/paper-pdf-status")
+    def paper_pdf_status(project_id: str, actor: Owner, db: DB) -> dict[str, str]:
+        project_scope(db, project_id, actor)
+        latest = db.execute(select(Document.publication_id, Document.rights_basis, ParseRun.state)
+                            .outerjoin(ParseRun, ParseRun.document_id == Document.id)
+                            .where(Document.project_id == project_id)
+                            .distinct(Document.publication_id)
+                            .order_by(Document.publication_id, Document.created_at.desc(), Document.id,
+                                      ParseRun.created_at.desc(), ParseRun.id))
+        return {paper: (state or "unavailable") if rights in PROCESSING_RIGHTS else "unavailable"
+                for paper, rights, state in latest}
+
     @api.get(prefix)
     def documents(project_id: str, paper_id: str, actor: Owner, db: DB):
         project_scope(db, project_id, actor)

@@ -162,7 +162,13 @@ class DocumentIntegration(unittest.TestCase):
         self.assertEqual(original["rights_basis"], "user_attested_processing")
         self.assertEqual(original["sha256"], hashlib.sha256(contents).hexdigest())
         self.assertEqual(self.upload(contents).json()["id"], original["id"])
+        project, paper = self.endpoint.split("/papers/")
+        status_route = project + "/paper-pdf-status"
+        self.assertEqual(self.client.get(status_route).json(), {paper.split("/")[0]: "queued"})
         other = self.project_endpoint()
+        self.assertEqual(self.client.get(other.split("/papers/")[0] + "/paper-pdf-status").json(), {})
+        with TestClient(main.app) as signed_out:
+            self.assertEqual(signed_out.get(status_route).status_code, 401)
         wrong = f"{other}/{original['id']}/runs/{original['runs'][0]['id']}/pages"
         self.assertEqual(self.client.get(wrong).status_code, 404)
         self.assertEqual(len(list((self.root / "private" / "originals").glob("*.pdf"))), 1)
@@ -185,6 +191,9 @@ class DocumentIntegration(unittest.TestCase):
         old = f"{route}/{original_id}"
         status = self.client.get(self.endpoint).json()[0]["runs"][0]
         self.assertEqual((status["state"], status["attempt"]), ("partial", 2))
+        project, paper = self.endpoint.split("/papers/")
+        status_route = project + "/paper-pdf-status"
+        self.assertEqual(self.client.get(status_route).json(), {paper.split("/")[0]: "partial"})
         page = self.client.get(old + "/pages/1").json()
         snippet = page["passages"][0]
         self.assertEqual(page["text"][snippet["start"]:snippet["end"]], snippet["excerpt"])
@@ -199,6 +208,7 @@ class DocumentIntegration(unittest.TestCase):
         self.assertEqual(annotation.status_code, 201)
         run = self.client.post(route, headers=self.headers).json()
         self.assertNotEqual(run["id"], original_id)
+        self.assertEqual(self.client.get(status_route).json(), {paper.split("/")[0]: "queued"})
         self.assertEqual(self.client.post(route, headers=self.headers).json()["id"], run["id"])
         second = claim(main.engine)
         self.assertEqual(second[0], run["id"])

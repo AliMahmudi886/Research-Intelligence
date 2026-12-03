@@ -19,10 +19,15 @@ type Candidate = {
 type Screening = "pending" | "included" | "excluded";
 type Paper = {
   id: string; doi: string | null; fields: Fields; bookmarked: boolean; screening: Screening;
-  rights_basis: string; source_update_events: unknown[]; sources: { provider: string }[]; provenance: unknown;
+  rights_basis: string; source_update_events: unknown[]; sources: { provider: string; provider_id: string }[]; provenance: unknown;
   refresh_status?: "ok" | "partial";
 };
 type ReadingList = { id: string; name: string; papers: string[] };
+type PdfStatus = "queued" | "processing" | "ready" | "partial" | "failed" | "unavailable";
+const labelsByPdfStatus: Record<PdfStatus, string> = {
+  queued: "PDF queued", processing: "PDF processing", ready: "PDF ready",
+  partial: "Limited PDF text", failed: "PDF processing failed", unavailable: "PDF unavailable",
+};
 type SearchPage = { items: Candidate[]; next_cursor: string | null; status: string };
 type Message = { text: string; error?: boolean };
 const sections = [
@@ -236,6 +241,8 @@ function Workspace({ project, saveProject, anchor }: {
   const [papers, setPapers] = useState<Paper[] | null>(null);
   const [lists, setLists] = useState<ReadingList[]>([]);
   const [selectedList, setSelectedList] = useState("");
+  const [libraryFilter, setLibraryFilter] = useState("");
+  const [pdfStatuses, setPdfStatuses] = useState<Record<string, PdfStatus> | null>(null);
   const [reader, setReader] = useState<{ paper: string; anchor?: Anchor } | undefined>(
     anchor ? { paper: anchor.paper, anchor } : undefined,
   );
@@ -292,6 +299,26 @@ function Workspace({ project, saveProject, anchor }: {
       .catch(error => { setMessage(notice(error)); setPapers([]); });
   }, [base]);
 
+  useEffect(() => {
+    if (section !== "library" || reader) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const statuses = await request<Record<string, PdfStatus>>(base + "/paper-pdf-status");
+        if (cancelled) return;
+        setPdfStatuses(statuses);
+        if (Object.values(statuses).some(status => status === "queued" || status === "processing")) {
+          timer = setTimeout(refresh, 2000);
+        }
+      } catch {
+        if (!cancelled) setPdfStatuses(null);
+      }
+    }
+    void refresh();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [base, section, reader]);
+
   async function action(run: () => Promise<void>) {
     setBusy(true);
     setMessage(undefined);
@@ -332,7 +359,20 @@ function Workspace({ project, saveProject, anchor }: {
     setPapers(current => [paper, ...(current || []).filter(item => item.id !== paper.id)]);
   }
 
-  const shown = papers?.filter(paper => !selectedList || lists.find(list => list.id === selectedList)?.papers.includes(paper.id))
+  function saveCandidate(candidate: Candidate, openPDF: boolean) {
+    void action(async () => {
+      const paper = await request<Paper>(base + "/papers", "POST", {
+        provider: candidate.provider, provider_id: candidate.provider_id,
+      });
+      upsert(paper);
+      setMessage({ text: "Paper saved. Add an authorized PDF to search its text." });
+      if (openPDF) openReader(paper.id);
+    });
+  }
+
+  const queryInLibrary = libraryFilter.trim().toLocaleLowerCase();
+  const shown = papers?.filter(paper => (!selectedList || lists.find(list => list.id === selectedList)?.papers.includes(paper.id)) &&
+    (!queryInLibrary || title(paper.fields).toLocaleLowerCase().includes(queryInLibrary) || paper.doi?.toLowerCase().includes(queryInLibrary)))
     .sort((a, b) => Number(b.bookmarked) - Number(a.bookmarked));
 
   const activePapers = (papers || []).filter(paper => paper.screening !== "excluded")
@@ -425,21 +465,32 @@ function Workspace({ project, saveProject, anchor }: {
             })}>Load ACL samples</button></div>
         </form>
         {results?.length === 0 && <p>No matching records were returned.</p>}
-        {results && <ul className="cards">{results.map((item, index) => <li key={item.provider + item.provider_id + index}>
-          <h3>{title(item.fields)}</h3>
-          <p className="muted">{item.provider === "crossref" ? "Crossref" : "ACL Anthology manifest"}
-            {item.checked_at && " · Checked " + date(item.checked_at)}</p>
-          <button className="outline" disabled={busy} onClick={() => action(async () => {
-            upsert(await request<Paper>(base + "/papers", "POST", {
-              provider: item.provider, provider_id: item.provider_id,
-            }));
-            setMessage({ text: "Paper saved to the library." });
-          })}>Save to library</button>
-        </li>)}</ul>}
+        {results && <ul className="cards">{results.map((item, index) => {
+          const saved = papers?.find(paper =>
+            (item.doi && paper.doi?.toLowerCase() === item.doi.toLowerCase()) ||
+            paper.sources.some(source => source.provider === item.provider && source.provider_id === item.provider_id));
+          return <li key={item.provider + item.provider_id + index}>
+            <h3>{title(item.fields)}</h3>
+            <p className="muted">{item.provider === "crossref" ? "Crossref" : "ACL Anthology manifest"}
+              {item.checked_at && " · Checked " + date(item.checked_at)}</p>
+            <div className="actions">
+              {saved ? <>
+                <span className="paper-status">Saved</span>
+                <button className="outline" onClick={() => openReader(saved.id)}>Open saved paper</button>
+              </> : <>
+                <button disabled={busy} onClick={() => saveCandidate(item, true)}>Save and open PDF reader</button>
+                <button className="outline" disabled={busy} onClick={() => saveCandidate(item, false)}>Save to library</button>
+              </>}
+            </div>
+          </li>;
+        })}</ul>}
         {cursor && <button className="outline" disabled={busy} onClick={() => nextPage(cursor)}>Load more</button>}
       </section>
       <section className="panel library-panel" aria-busy={busy}>
         <h2>Saved papers</h2>
+        {!!papers?.length && <label>Filter saved papers<input value={libraryFilter} placeholder="Title or DOI"
+          onChange={event => setLibraryFilter(event.target.value)} /></label>}
+        <details><summary>Manage reading lists</summary>
         <form className="inline" onSubmit={event => {
           event.preventDefault();
           const form = event.currentTarget;
@@ -453,21 +504,33 @@ function Workspace({ project, saveProject, anchor }: {
           <label>New reading list<input name="list" maxLength={120} required /></label>
           <button className="outline" disabled={busy}>Create list</button>
         </form>
+        </details>
         {lists.length > 0 && <label>Show list<select aria-label="Show list" value={selectedList} onChange={event => setSelectedList(event.target.value)}>
           <option value="">All papers</option>
           {lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
         </select></label>}
         {shown === undefined ? <p role="status">Loading papers…</p> :
-          shown.length === 0 ? <p className="search-empty">{selectedList ? "This list is empty. Choose All papers to see your full library." :
-            "Use Find and save papers to add a publication. Then open its PDF reader to attach the file."}</p> :
-          <ul className="cards">{shown.map(paper => <li key={paper.id}>
+          shown.length === 0 ? <div className="search-empty">
+            {queryInLibrary ? <><p>No saved papers match this filter.</p><button className="outline" type="button"
+              onClick={() => setLibraryFilter("")}>Clear title or DOI filter</button></> :
+              <p>{selectedList ? "This list is empty. Choose All papers to see your full library." :
+                "Use Find and save papers to add a publication. Then open its PDF reader to attach the file."}</p>}
+          </div> :
+          <ul className="cards">{shown.map(paper => {
+            const status = pdfStatuses?.[paper.id];
+            const noPdf = pdfStatuses !== null && !status;
+            return <li key={paper.id}>
             <h3>{title(paper.fields)}</h3>
             <p className="muted">{paper.sources.some(source => source.provider === "demo_fixture") ? "Synthetic demo fixture" : "Source metadata"} · {paper.fields.published?.["date-parts"]?.[0]?.[0] ?? "Year unavailable"}</p>
             {(paper.doi || safeLink(paper.fields.URL)) && <a className="paper-link"
               href={paper.doi ? "https://doi.org/" + encodeURI(paper.doi).replace(/[?#]/g, c => encodeURIComponent(c)) :
                 safeLink(paper.fields.URL)} target="_blank" rel="noreferrer">Open publication ↗</a>}
             {paper.source_update_events.length > 0 && <p className="message">Source update reported. Inspect the event before using this record.</p>}
-            <button type="button" className="reader-toggle" onClick={() => openReader(paper.id)}>Open PDF reader</button>
+            <div className="actions paper-actions">
+              <button type="button" onClick={() => openReader(paper.id)}>{noPdf ? "Add PDF" : "Open PDF reader"}</button>
+              {status && <span className="paper-status" data-status={status}>{labelsByPdfStatus[status]}</span>}
+              {noPdf && <span className="paper-status">No PDF added</span>}
+            </div>
             <details><summary>Paper settings</summary>
             <div className="actions">
               <button className="outline" disabled={busy} aria-pressed={paper.bookmarked}
@@ -499,7 +562,8 @@ function Workspace({ project, saveProject, anchor }: {
               <p>Access: metadata and publication link only.</p>
               <pre>{JSON.stringify({ provenance: paper.provenance, records: paper.sources, updates: paper.source_update_events }, null, 2)}</pre>
             </details></details>
-          </li>)}</ul>}
+          </li>;
+          })}</ul>}
       </section>
       </div>
       {reader && <section className="reader-workspace">
@@ -511,7 +575,8 @@ function Workspace({ project, saveProject, anchor }: {
           <h1 tabIndex={-1} ref={readerHeading}>{currentPaper ? title(currentPaper.fields) : "PDF reader"}</h1>
         </header>
         <DocumentReader key={reader.paper + (reader.anchor?.passage || "")} project={project.id} paper={reader.paper}
-          anchor={reader.anchor} sourceRevision={JSON.stringify(currentPaper?.source_update_events || [])} />
+          anchor={reader.anchor} sourceRevision={JSON.stringify(currentPaper?.source_update_events || [])}
+          onSearch={() => navigate("search")} />
       </section>}
     </div>
   </div>;
