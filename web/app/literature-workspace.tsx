@@ -30,6 +30,7 @@ const messages: Record<string, string> = {
   draft_approval_required: "Approve this saved revision before downloading.",
   citation_unavailable: "A citation is outside this project, unavailable, or superseded.",
   note_version_conflict: "This note changed. Reload the notes before editing it.",
+  annotation_edit_conflict: "This PDF note changed in another view. Copy your edits if needed, then cancel to load the latest text.",
 };
 
 async function send<T>(url: string, method = "GET", data?: object): Promise<T> {
@@ -179,6 +180,10 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
   const [retry, setRetry] = useState(0);
   const [formFilters, setFormFilters] = useState(emptyNoteFilters);
   const [filters, setFilters] = useState(emptyNoteFilters);
+  const [editing, setEditing] = useState("");
+  const [editError, setEditError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editStatus, setEditStatus] = useState("");
   const filtered = !!(filters.q || filters.paper);
 
   useEffect(() => {
@@ -195,6 +200,27 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
     return () => { active = false; };
   }, [endpoint, filters, offset, retry, visible]);
 
+  async function savePdfNote(event: FormEvent<HTMLFormElement>, note: PdfNote) {
+    event.preventDefault();
+    if (saving) return;
+    const body = String(new FormData(event.currentTarget).get("body") || "").trim();
+    if (!body) {
+      setEditError("Enter text for the PDF note.");
+      return;
+    }
+    setSaving(true);
+    setEditError("");
+    const url = `/v1/projects/${project}/papers/${note.paper_id}/documents/${note.document_id}` +
+      `/runs/${note.run_id}/passages/${note.passage_id}/annotations/${note.id}`;
+    try {
+      await send(url, "PUT", { body, expected_body: note.body });
+      setEditing("");
+      setEditStatus("PDF note updated.");
+      setRetry(value => value + 1);
+    } catch (problem) { setEditError((problem as Error).message); }
+    finally { setSaving(false); }
+  }
+
   return <section className="panel literature-panel" aria-label="PDF notes">
     <h2>PDF notes</h2>
     <form className="pdf-find-form pdf-note-filters" onSubmit={event => {
@@ -209,13 +235,14 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
         <option value="">All papers</option>
         {papers.map(paper => <option key={paper.id} value={paper.id}>{paper.label}</option>)}
       </select></label>
-      <button>Search PDF notes</button>
-      {(filtered || formFilters.q || formFilters.paper) && <button className="outline" type="button" onClick={() => {
+      <button disabled={!!editing}>Search PDF notes</button>
+      {(filtered || formFilters.q || formFilters.paper) && <button className="outline" type="button" disabled={!!editing} onClick={() => {
         setFormFilters(emptyNoteFilters);
         setFilters(emptyNoteFilters);
         setOffset(0);
       }}>Clear filters</button>}
     </form>
+    {editStatus && <p role="status">{editStatus}</p>}
     {!result && !error && <p role="status">Loading PDF notes…</p>}
     {error && <>
       <p role="alert" className="message">{error}</p>
@@ -229,18 +256,37 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
         return <li key={note.id}>
           <strong>{papers.find(paper => paper.id === note.paper_id)?.label || note.filename}</strong>
           <blockquote>{note.excerpt}</blockquote>
-          <p className="pdf-note-body">{note.body}</p>
-          <a className="passage-link" href={"/?" + new URLSearchParams(anchor)} onClick={event => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-            event.preventDefault();
-            onOpenCitation(anchor);
-          }}>Open highlight · page {note.page_number}</a>
+          {editing === note.id ? <form className="literature-form" onSubmit={event => void savePdfNote(event, note)}>
+            <label>PDF note text<textarea name="body" maxLength={4000} defaultValue={note.body} required disabled={saving} /></label>
+            {editError && <p role="alert" className="message">{editError}</p>}
+            <div className="actions">
+              <button disabled={saving}>Save changes</button>
+              <button type="button" className="outline" disabled={saving} onClick={() => {
+                setEditing("");
+                if (editError) setRetry(value => value + 1);
+              }}>Cancel</button>
+            </div>
+          </form> : <>
+            <p className="pdf-note-body">{note.body}</p>
+            <div className="actions">
+              <a className="passage-link" href={"/?" + new URLSearchParams(anchor)} onClick={event => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onOpenCitation(anchor);
+              }}>Open highlight · page {note.page_number}</a>
+              <button className="outline" type="button" disabled={!!editing} onClick={() => {
+                setEditError("");
+                setEditStatus("");
+                setEditing(note.id);
+              }}>Edit PDF note</button>
+            </div>
+          </>}
         </li>;
       })}</ul>}
       {(result.previous_offset !== null || result.next_offset !== null) && <div className="actions">
-        {result.previous_offset !== null && <button className="outline" type="button"
+        {result.previous_offset !== null && <button className="outline" type="button" disabled={!!editing}
           onClick={() => setOffset(result.previous_offset ?? 0)}>Newer PDF notes</button>}
-        {result.next_offset !== null && <button className="outline" type="button"
+        {result.next_offset !== null && <button className="outline" type="button" disabled={!!editing}
           onClick={() => setOffset(result.next_offset ?? offset)}>Older PDF notes</button>}
       </div>}
     </>}

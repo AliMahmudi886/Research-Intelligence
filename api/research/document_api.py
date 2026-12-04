@@ -30,6 +30,10 @@ class AnnotationInput(BaseModel):
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
+class AnnotationEdit(AnnotationInput):
+    expected_body: Annotated[str, StringConstraints(min_length=1, max_length=4000)]
+
+
 def filename_label(value):
     name = value.split("/")[-1].split("\\")[-1]
     result = "".join(c for c in name if c.isprintable()).strip()[:160]
@@ -268,5 +272,21 @@ def register_document_routes(api, session_dependency, owner_dependency, project_
             raise HTTPException(404, "passage_missing")
         note = Annotation(passage_id=row.id, actor=actor, body=data.body)
         db.add(note)
+        db.commit()
+        return annotation_view(note)
+
+    @api.put(run_prefix + "/passages/{passage_id}/annotations/{annotation_id}")
+    def edit_annotation(project_id: str, paper_id: str, document_id: str, run_id: str, passage_id: str,
+                        annotation_id: str, data: AnnotationEdit, actor: Owner, db: DB):
+        run = readable_run(db, actor, project_id, paper_id, document_id, run_id)
+        note = db.scalar(select(Annotation).join(Passage, Passage.id == Annotation.passage_id).where(
+            Annotation.id == annotation_id, Annotation.actor == actor, Passage.id == passage_id,
+            Passage.run_id == run.id,
+        ).with_for_update(of=Annotation))
+        if note is None:
+            raise HTTPException(404, "annotation_missing")
+        if note.body != data.expected_body and note.body != data.body:
+            raise HTTPException(409, "annotation_edit_conflict")
+        note.body = data.body
         db.commit()
         return annotation_view(note)

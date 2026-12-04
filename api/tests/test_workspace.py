@@ -108,6 +108,26 @@ class WorkspaceWorkflow(unittest.TestCase):
         self.assertEqual(papers(q="25%", paper_id=second), set())
         self.assertEqual(self.client.get(route, params={"q": "x" * 221}).status_code, 422)
 
+    def test_edit_pdf_note_preserves_source_and_detects_conflicting_edit(self):
+        paper, run_id, anchors = self.paper(["Source passage", "Second passage"])
+        with main.Session(main.engine) as db:
+            document_id = db.get(ParseRun, run_id).document_id
+        passage = (f"/v1/projects/{self.project}/papers/{paper}/documents/{document_id}"
+                   f"/runs/{run_id}/passages/{anchors[0]}")
+        original = self.post(passage + "/annotations", {"body": "Original note"}).json()
+        route = f"{passage}/annotations/{original['id']}"
+        payload = {"expected_body": original["body"], "body": "Updated note"}
+        self.assertEqual(self.client.put(route, headers=self.origin, json=payload).status_code, 200)
+        self.assertEqual(self.client.put(route, headers=self.origin, json=payload).status_code, 200)
+        self.assertEqual(self.client.put(route, headers=self.origin,
+                                         json={**payload, "body": "Stale edit"}).status_code, 409)
+        self.assertEqual(self.client.put(route.replace(anchors[0], anchors[1]), headers=self.origin,
+                                         json=payload).status_code, 404)
+        item = self.client.get(self.base + "/pdf-notes").json()["notes"][0]
+        self.assertEqual((item["id"], item["body"], item["passage_id"]),
+                         (original["id"], "Updated note", anchors[0]))
+        self.assertEqual(self.client.get(passage).json()["annotations"][0]["body"], "Updated note")
+
     def test_exact_approval_markdown_and_revision_conflict(self):
         paper, anchors, _ = self.reviewed_paper(number=91, failed=True)
         reference = {"paper_id": paper, "passage_id": anchors[2]}
