@@ -74,6 +74,22 @@ def markdown_text(value):
     return re.sub(r"[!#()*+.<>\[\]_`{}|~&>\\-]", lambda match: "\\" + match.group(0), value)
 
 
+def passage_url(project_id, origin, item):
+    params = urlencode({"project": project_id, "paper": item["paper_id"], "document": item["document_id"],
+                        "run": item["run_id"], "passage": item["passage_id"]})
+    return f"{origin}/?{params}"
+
+
+def pdf_notes_markdown(notes, project_id, origin):
+    chunks = ["# PDF notes"]
+    for note in notes:
+        filename = markdown_text(clean(note["filename"]))
+        link = passage_url(project_id, origin, note)
+        body = "\n".join(markdown_text(line.lstrip()) for line in note["body"].splitlines())
+        chunks.extend([f"## {filename} · page {note['page_number']}", body, f"[Open highlight](<{link}>)"])
+    return "\n\n".join(chunks) + "\n"
+
+
 def markdown(content, citations, project_id, origin):
     title = markdown_text(clean(content["title"]))
     paragraphs = [markdown_text(line.lstrip()) for line in content["body"].splitlines()]
@@ -90,9 +106,7 @@ def markdown(content, citations, project_id, origin):
             year = f" ({record['year']})" if record["year"] else ""
             location = ""
             if item.get("passage_id"):
-                params = urlencode({"project": project_id, "paper": item["paper_id"], "document": item["document_id"],
-                                    "run": item["run_id"], "passage": item["passage_id"]})
-                location = f", page {item['page']} · [Local passage](<{origin}/?{params}>)"
+                location = f", page {item['page']} · [Local passage](<{passage_url(project_id, origin, item)}>)"
             lines.append(f"{number}. {label}{year}{location}")
         chunks.extend(["## Sources", "\n".join(lines)])
     return "\n\n".join(chunks) + "\n"

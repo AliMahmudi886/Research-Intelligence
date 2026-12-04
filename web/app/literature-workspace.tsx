@@ -24,6 +24,13 @@ type PdfNote = {
 type PdfNotesPage = { notes: PdfNote[]; previous_offset: number | null; next_offset: number | null };
 const emptyNoteFilters = { q: "", paper: "" };
 
+function noteFiltersQuery(filters: typeof emptyNoteFilters) {
+  const params = new URLSearchParams();
+  if (filters.q) params.set("q", filters.q);
+  if (filters.paper) params.set("paper_id", filters.paper);
+  return params;
+}
+
 const messages: Record<string, string> = {
   draft_revision_conflict: "A newer draft revision exists. Reopen this draft.",
   draft_sources_changed: "Sources changed. Save a new revision and review it.",
@@ -191,9 +198,8 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
     let active = true;
     setResult(undefined);
     setError("");
-    const params = new URLSearchParams({ offset: String(offset) });
-    if (filters.q) params.set("q", filters.q);
-    if (filters.paper) params.set("paper_id", filters.paper);
+    const params = noteFiltersQuery(filters);
+    params.set("offset", String(offset));
     send<PdfNotesPage>(endpoint + "?" + params)
       .then(data => { if (active) setResult(data); })
       .catch(error => { if (active) setError(error.message); });
@@ -251,6 +257,9 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
     {result && <>
       {filtered && <p role="status">{result.notes.length ? "Showing matching PDF notes." : "No PDF notes match these filters."}</p>}
       {!filtered && result.notes.length === 0 && <p>No PDF notes here. Select a passage in the reader to add a note.</p>}
+      {result.notes.length > 0 && <p><a className="passage-link" href={endpoint + "/markdown?" + noteFiltersQuery(filters)} download>
+        {filtered ? "Download matching notes as Markdown" : "Download PDF notes as Markdown"}
+      </a></p>}
       {result.notes.length > 0 && <ul className="research-hits pdf-notes-list">{result.notes.map(note => {
         const anchor = { project, paper: note.paper_id, document: note.document_id, run: note.run_id, passage: note.passage_id };
         return <li key={note.id}>

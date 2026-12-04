@@ -107,6 +107,16 @@ class WorkspaceWorkflow(unittest.TestCase):
         self.assertEqual(papers(q="25%"), {first})
         self.assertEqual(papers(q="25%", paper_id=second), set())
         self.assertEqual(self.client.get(route, params={"q": "x" * 221}).status_code, 422)
+        exported = self.client.get(route + "/markdown", params={"q": "variance", "paper_id": first})
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("pdf-notes.md", exported.headers["content-disposition"])
+        self.assertIn("no-store", exported.headers["cache-control"])
+        self.assertIn("Discuss the 25% threshold", exported.text)
+        self.assertNotIn("250 threshold", exported.text)
+        self.assertNotIn("Variance was measured", exported.text)
+        self.assertIn(f"{main.origin}/?project={self.project}&paper={first}", exported.text)
+        with TestClient(main.app) as signed_out:
+            self.assertEqual(signed_out.get(route + "/markdown").status_code, 401)
 
     def test_edit_pdf_note_preserves_source_and_detects_conflicting_edit(self):
         paper, run_id, anchors = self.paper(["Source passage", "Second passage"])

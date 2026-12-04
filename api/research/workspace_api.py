@@ -13,7 +13,7 @@ from .document_api import PROCESSING_RIGHTS, READABLE_STATES
 from .document_models import Annotation, Document, ParseRun, Passage
 from .evidence import PassageId, fingerprint
 from .models import LibraryItem, Publication, utc_now
-from .workspace_formats import BIBLIOGRAPHIC_RIGHTS, EXPORT_PROFILE, bibliography, bibtex, markdown
+from .workspace_formats import BIBLIOGRAPHIC_RIGHTS, EXPORT_PROFILE, bibliography, bibtex, markdown, pdf_notes_markdown
 from .workspace_models import DraftApproval, DraftRevision, LiteratureDraft, WorkspaceExport, WorkspaceNote
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
@@ -81,10 +81,7 @@ def register_workspace_routes(api, session_dependency, owner_dependency, project
         return [note_view(row) for row in db.scalars(select(WorkspaceNote).where(WorkspaceNote.project_id == project_id)
                                                         .order_by(WorkspaceNote.updated_at.desc(), WorkspaceNote.id))]
 
-    @api.get(prefix + "/pdf-notes")
-    def pdf_notes(project_id: str, actor: Owner, db: DB, offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
-                  q: Annotated[str, Query(max_length=220)] = "", paper_id: PassageId | None = None):
-        project_scope(db, project_id, actor)
+    def pdf_notes_query(project_id, actor, q, paper_id):
         query = (select(
             Annotation.id, Annotation.body, Annotation.created_at, Passage.id.label("passage_id"),
             Passage.page_number, Passage.excerpt, ParseRun.id.label("run_id"),
@@ -99,11 +96,28 @@ def register_workspace_routes(api, session_dependency, owner_dependency, project
                                     Passage.excerpt.icontains(phrase, autoescape=True)))
         if paper_id:
             query = query.where(Document.publication_id == paper_id)
-        rows = db.execute(query.order_by(Annotation.created_at.desc(), Annotation.id)
-                          .offset(offset).limit(PDF_NOTES_PER_PAGE + 1)).mappings().all()
+        return query.order_by(Annotation.created_at.desc(), Annotation.id)
+
+    @api.get(prefix + "/pdf-notes")
+    def pdf_notes(project_id: str, actor: Owner, db: DB, offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+                  q: Annotated[str, Query(max_length=220)] = "", paper_id: PassageId | None = None):
+        project_scope(db, project_id, actor)
+        query = pdf_notes_query(project_id, actor, q, paper_id)
+        rows = db.execute(query.offset(offset).limit(PDF_NOTES_PER_PAGE + 1)).mappings().all()
         return {"notes": [dict(row) for row in rows[:PDF_NOTES_PER_PAGE]],
                 "previous_offset": max(0, offset - PDF_NOTES_PER_PAGE) if offset else None,
                 "next_offset": offset + PDF_NOTES_PER_PAGE if len(rows) > PDF_NOTES_PER_PAGE else None}
+
+    @api.get(prefix + "/pdf-notes/markdown")
+    def export_pdf_notes(project_id: str, actor: Owner, db: DB,
+                         q: Annotated[str, Query(max_length=220)] = "", paper_id: PassageId | None = None):
+        project_scope(db, project_id, actor)
+        query = pdf_notes_query(project_id, actor, q, paper_id)
+        rows = db.execute(query.with_only_columns(
+            Annotation.body, Passage.id.label("passage_id"), Passage.page_number, ParseRun.id.label("run_id"),
+            Document.id.label("document_id"), Document.publication_id.label("paper_id"), Document.filename,
+        )).mappings()
+        return download(pdf_notes_markdown(rows, project_id, origin), "text/markdown", "pdf-notes.md")
 
     @api.post(prefix + "/notes", status_code=201)
     def create_note(project_id: str, data: NoteInput, actor: Owner, db: DB):
