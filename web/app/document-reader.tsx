@@ -66,8 +66,8 @@ function readable(run?: Run) {
   return run?.state === "ready" || run?.state === "partial";
 }
 
-export default function DocumentReader({ project, paper, anchor, sourceRevision, onSearch }: {
-  project: string; paper: string; anchor?: Anchor; sourceRevision: string; onSearch: () => void;
+export default function DocumentReader({ project, paper, anchor, sourceRevision, publicationUrl, onSearch }: {
+  project: string; paper: string; anchor?: Anchor; sourceRevision: string; publicationUrl?: string; onSearch: () => void;
 }) {
   const [documents, setDocuments] = useState<Doc[] | null>(null);
   const [documentId, setDocumentId] = useState(anchor?.document || "");
@@ -147,7 +147,10 @@ export default function DocumentReader({ project, paper, anchor, sourceRevision,
 
   return <section className="document-reader" aria-label="PDF reader">
     {documents === null && !error && <p role="status">Loading PDF…</p>}
-    {documents?.length === 0 && <p className="reader-empty">This paper is saved in your library. Add an authorized PDF to open its pages and search its text.</p>}
+    {documents?.length === 0 && <div className="reader-empty">
+      <p>This paper is saved in your library. Add an authorized PDF to open its pages and search its text.</p>
+      {publicationUrl && <a href={publicationUrl} target="_blank" rel="noreferrer">Open publication ↗</a>}
+    </div>}
     {error && <p role="alert" className="message">{error}</p>}
     <details className="reader-management" open={documents?.length === 0 || undefined}>
       <summary>{document ? "Manage PDFs and processing" : "Upload a PDF"}</summary>
@@ -197,6 +200,7 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
   const [page, setPage] = useState<Page>();
   const [evidence, setEvidence] = useState<Evidence>();
   const [error, setError] = useState("");
+  const [passageFilter, setPassageFilter] = useState("");
   const [annotationBusy, setAnnotationBusy] = useState(false);
   const passageRequest = useRef(0);
   const mark = useRef<HTMLSpanElement>(null);
@@ -264,6 +268,11 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
   const pageIndex = summaries.findIndex(item => item.number === number);
   const current = page?.number === number ? page : undefined;
   const selected = evidence?.page_number === number ? evidence : undefined;
+  const filter = passageFilter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matchingPassages = current?.passages.filter(passage => {
+    const text = passage.excerpt.toLowerCase();
+    return filter.every(term => text.includes(term));
+  }) ?? [];
   const warnings: Record<string, string> = {
     no_text_layer: "This page has no embedded text. OCR is unavailable.",
     text_limited: "The embedded text is incomplete. Check the original page before citing.",
@@ -320,16 +329,19 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
             <button disabled={annotationBusy}>Save annotation</button>
           </form>
         </details>
-      </div> : <><h3>Page passages</h3>
-        {!!current?.passages.length && <p className="muted">Select a passage to see where it appears on the page.</p>}
-      </>}
-      {current && current.passages.length > 0 && <details open={!selected || undefined}>
-        <summary>Extracted passages</summary>
-        <ol className="passages">{current.passages.map(passage => <li key={passage.id}>
+      </div> : null}
+      {!!current?.passages.length && <section className="page-passages" aria-label="Page passages">
+        <h3>Page passages</h3>
+        <label>Filter passages on this page<input type="search" value={passageFilter}
+          onChange={event => setPassageFilter(event.target.value)} placeholder="Type a word or phrase" /></label>
+        {filter.length > 0 && <p role="status" className="muted">{matchingPassages.length
+          ? `${matchingPassages.length} matching ${matchingPassages.length === 1 ? "passage" : "passages"}`
+          : "No passages on this page match your filter."}</p>}
+        {matchingPassages.length > 0 && <ol className="passages">{matchingPassages.map(passage => <li key={passage.id}>
           <button type="button" className="outline" aria-pressed={selected?.id === passage.id}
             onClick={() => selectPassage(passage.id)}>{passage.excerpt}</button>
-        </li>)}</ol>
-      </details>}
+        </li>)}</ol>}
+      </section>}
       {current?.passages.length === 0 && <p className="muted">No searchable passages on this page.</p>}
     </aside>
     </div>

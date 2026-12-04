@@ -378,6 +378,9 @@ function Workspace({ project, saveProject, anchor }: {
   const activePapers = (papers || []).filter(paper => paper.screening !== "excluded")
     .map(paper => ({ id: paper.id, label: title(paper.fields) }));
   const currentPaper = papers?.find(paper => paper.id === reader?.paper);
+  const readerPublication = currentPaper?.doi
+    ? "https://doi.org/" + currentPaper.doi.split("/").map(encodeURIComponent).join("/")
+    : safeLink(currentPaper?.fields.URL);
   const demo = papers?.some(paper => paper.sources.some(source => source.provider === "demo_fixture")) ?? false;
   const currentSection = sections.find(item => item.id === section);
 
@@ -576,6 +579,7 @@ function Workspace({ project, saveProject, anchor }: {
         </header>
         <DocumentReader key={reader.paper + (reader.anchor?.passage || "")} project={project.id} paper={reader.paper}
           anchor={reader.anchor} sourceRevision={JSON.stringify(currentPaper?.source_update_events || [])}
+          publicationUrl={readerPublication}
           onSearch={() => navigate("search")} />
       </section>}
     </div>
