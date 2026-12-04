@@ -20,6 +20,7 @@ from .pdf_contract import MAX_BYTES, MAX_PAGES, PARSER
 
 MAX_PROJECT_BYTES = 1024 * 1024 * 1024
 MAX_RUNS_PER_DOCUMENT = 5
+PASSAGE_SEARCH_LIMIT = 40
 ACTIVE_STATES = {"queued", "processing"}
 READABLE_STATES = {"ready", "partial"}
 PROCESSING_RIGHTS = {"user_attested_processing"}
@@ -243,6 +244,20 @@ def register_document_routes(api, session_dependency, owner_dependency, project_
             Annotation.passage_id == row.id, Annotation.actor == actor
         ).order_by(Annotation.created_at, Annotation.id))
         return {**passage_view(row), "annotations": [annotation_view(note) for note in annotations]}
+
+    @api.get(run_prefix + "/passage-search")
+    def search_passages(project_id: str, paper_id: str, document_id: str, run_id: str, actor: Owner, db: DB,
+                        q: Annotated[str, Query(min_length=1, max_length=220)]):
+        run = readable_run(db, actor, project_id, paper_id, document_id, run_id)
+        phrase = " ".join(q.split())
+        if not phrase:
+            raise HTTPException(422, "search_phrase_required")
+        rows = db.execute(select(Passage.id, Passage.page_number, Passage.excerpt).where(
+            Passage.run_id == run.id, Passage.excerpt.icontains(phrase, autoescape=True),
+        ).order_by(Passage.page_number, Passage.start).limit(PASSAGE_SEARCH_LIMIT + 1)).all()
+        return {"matches": [{"id": row.id, "page_number": row.page_number, "excerpt": row.excerpt}
+                            for row in rows[:PASSAGE_SEARCH_LIMIT]],
+                "truncated": len(rows) > PASSAGE_SEARCH_LIMIT}
 
     @api.post(run_prefix + "/passages/{passage_id}/annotations", status_code=201)
     def annotate(project_id: str, paper_id: str, document_id: str, run_id: str, passage_id: str,

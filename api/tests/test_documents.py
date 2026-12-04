@@ -218,3 +218,24 @@ class DocumentIntegration(unittest.TestCase):
         old_passage = self.client.get(target).json()
         self.assertEqual(old_passage["excerpt"], snippet["excerpt"])
         self.assertEqual(old_passage["annotations"][0]["body"], "Researcher's finding")
+
+    def test_find_passages_across_pdf_pages_with_run_scope(self):
+        payload = pdf_fixture(([(72, 730, "Shared evidence and 25% threshold")],
+                               [(72, 730, "Shared evidence and 250 threshold")]))
+        response = self.upload(payload).json()
+        suffix = f"/{response['id']}/runs/{response['runs'][0]['id']}/passage-search"
+        route = self.endpoint + suffix
+        self.assertEqual(self.client.get(route, params={"q": "shared"}).status_code, 404)
+        self.run_claimed(claim(main.engine), payload)
+
+        matches = self.client.get(route, params={"q": " SHARED   evidence "}).json()
+        self.assertFalse(matches["truncated"])
+        self.assertEqual([hit["page_number"] for hit in matches["matches"]], [1, 2])
+        target = self.endpoint + suffix.removesuffix("/passage-search") + "/passages/" + matches["matches"][1]["id"]
+        self.assertTrue(self.client.get(target).json()["boxes"])
+        literal = self.client.get(route, params={"q": "25%"}).json()
+        self.assertEqual([hit["page_number"] for hit in literal["matches"]], [1])
+        self.assertEqual(self.client.get(route, params={"q": " "}).status_code, 422)
+        self.assertEqual(self.client.get(self.project_endpoint() + suffix, params={"q": "shared"}).status_code, 404)
+        with TestClient(main.app) as signed_out:
+            self.assertEqual(signed_out.get(route, params={"q": "shared"}).status_code, 401)

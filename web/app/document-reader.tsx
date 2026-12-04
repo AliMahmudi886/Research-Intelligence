@@ -11,6 +11,7 @@ type PageSummary = { number: number; width: number; height: number; quality: str
 type Page = PageSummary & { text: string; passages: Passage[] };
 type Annotation = { id: string; body: string };
 type Evidence = Passage & { annotations: Annotation[] };
+type PassageSearch = { matches: Pick<Passage, "id" | "page_number" | "excerpt">[]; truncated: boolean };
 export type Anchor = { project: string; paper: string; document: string; run: string; passage: string };
 
 export function readAnchor(): Anchor | undefined {
@@ -46,6 +47,7 @@ const errors: Record<string, string> = {
   parser_timeout: "The parser could not finish within its time limit.",
   parser_failed: "The parser encountered an error. You can retry processing.",
   source_missing: "The stored PDF is missing or damaged.",
+  search_phrase_required: "Enter a word or phrase to find in this PDF.",
 };
 
 async function fetchResult<T>(path: string, init?: RequestInit): Promise<T> {
@@ -200,19 +202,26 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
   const [page, setPage] = useState<Page>();
   const [evidence, setEvidence] = useState<Evidence>();
   const [error, setError] = useState("");
+  const [pdfQuery, setPdfQuery] = useState("");
+  const [pdfSearch, setPdfSearch] = useState<PassageSearch & { query: string }>();
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [passageFilter, setPassageFilter] = useState("");
   const [annotationBusy, setAnnotationBusy] = useState(false);
   const passageRequest = useRef(0);
+  const jumpToPassage = useRef<string>(null);
   const mark = useRef<HTMLSpanElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
   const [copyResult, setCopyResult] = useState<{ id: string; message: string }>();
 
   useEffect(() => {
     let cancelled = false;
+    const requestId = passageRequest.current;
     const source = anchor ? fetchResult<Evidence>(endpoint + "/passages/" + anchor) : Promise.resolve(undefined);
     Promise.all([fetchResult<PageSummary[]>(endpoint + "/pages"), source]).then(([pages, selected]) => {
       if (cancelled) return;
       setSummaries(pages);
-      if (selected) { setNumber(selected.page_number); setEvidence(selected); }
+      if (selected && requestId === passageRequest.current) { setNumber(selected.page_number); setEvidence(selected); }
     }).catch(error => { if (!cancelled) setError(errorMessage(error)); });
     return () => { cancelled = true; };
   }, [endpoint, anchor]);
@@ -225,11 +234,29 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
     return () => { cancelled = true; };
   }, [endpoint, number]);
 
-  async function selectPassage(id: string) {
+  async function findInPdf(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = pdfQuery.trim();
+    if (!query || searchBusy) return;
+    setSearchBusy(true);
+    setSearchError("");
+    setPdfSearch(undefined);
+    try {
+      const result = await fetchResult<PassageSearch>(endpoint + "/passage-search?" + new URLSearchParams({ q: query }));
+      setPdfSearch({ ...result, query });
+    } catch (error) { setSearchError(errorMessage(error)); }
+    finally { setSearchBusy(false); }
+  }
+
+  async function selectPassage(id: string, jump = false) {
     const requestId = ++passageRequest.current;
+    jumpToPassage.current = null;
     try {
       const item = await fetchResult<Evidence>(endpoint + "/passages/" + id);
-      if (requestId === passageRequest.current) setEvidence(item);
+      if (requestId !== passageRequest.current) return;
+      setNumber(item.page_number);
+      if (jump) jumpToPassage.current = item.id;
+      setEvidence(item);
     } catch (error) { if (requestId === passageRequest.current) setError(errorMessage(error)); }
   }
 
@@ -251,6 +278,7 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
 
   function changePage(next: number) {
     ++passageRequest.current;
+    jumpToPassage.current = null;
     setEvidence(undefined);
     setNumber(next);
   }
@@ -268,6 +296,11 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
   const pageIndex = summaries.findIndex(item => item.number === number);
   const current = page?.number === number ? page : undefined;
   const selected = evidence?.page_number === number ? evidence : undefined;
+  useEffect(() => {
+    if (!current || !selected || jumpToPassage.current !== selected.id) return;
+    jumpToPassage.current = null;
+    (mark.current || preview.current)?.scrollIntoView({ block: "center" });
+  }, [current, selected]);
   const filter = passageFilter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matchingPassages = current?.passages.filter(passage => {
     const text = passage.excerpt.toLowerCase();
@@ -281,6 +314,23 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
 
   return <div className="run-reader">
     {error && <p role="alert" className="message">{error}</p>}
+    <section className="panel pdf-find" aria-label="Find in this PDF">
+      <form className="pdf-find-form" onSubmit={findInPdf}>
+        <label>Find in this PDF<input type="search" value={pdfQuery} maxLength={220} required
+          onChange={event => setPdfQuery(event.target.value)} placeholder="Search extracted text across pages" /></label>
+        <button disabled={searchBusy || !pdfQuery.trim()}>Find</button>
+      </form>
+      {searchBusy && <p role="status">Searching PDF…</p>}
+      {searchError && <p role="alert" className="message">{searchError}</p>}
+      {pdfSearch && <>
+        <p role="status">{pdfSearch.matches.length === 0 ? `No passages containing “${pdfSearch.query}”.` :
+          `${pdfSearch.truncated ? "First " : ""}${pdfSearch.matches.length} ${pdfSearch.matches.length === 1 ? "match" : "matches"} for “${pdfSearch.query}”`}</p>
+        {pdfSearch.matches.length > 0 && <ol className="passages pdf-find-results">{pdfSearch.matches.map(hit => <li key={hit.id}>
+          <button type="button" className="outline" aria-pressed={selected?.id === hit.id}
+            onClick={() => void selectPassage(hit.id, true)}><strong>Page {hit.page_number}</strong> {hit.excerpt}</button>
+        </li>)}</ol>}
+      </>}
+    </section>
     <div className="reader-grid">
     <div className="reader-stage">
     {summaries.length > 0 && <div className="reader-page-control">
@@ -296,7 +346,7 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
     </div>}
     {current && <>
       {warnings[current.quality] && <p role="status">{warnings[current.quality]}</p>}
-      <div className="pdf-preview">
+      <div className="pdf-preview" ref={preview}>
         {/* A private same-origin URL requires the browser's session cookie. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={endpoint + "/pages/" + number + "/image"} alt={"Source PDF page " + number}
