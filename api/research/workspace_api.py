@@ -9,6 +9,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .comparison import current_snapshots
+from .document_api import PROCESSING_RIGHTS, READABLE_STATES
+from .document_models import Annotation, Document, ParseRun, Passage
 from .evidence import PassageId, fingerprint
 from .models import LibraryItem, Publication, utc_now
 from .workspace_formats import BIBLIOGRAPHIC_RIGHTS, EXPORT_PROFILE, bibliography, bibtex, markdown
@@ -19,6 +21,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24_000)]
 MAX_BIB_ENTRIES = 200
 MAX_CITATIONS = 30
+PDF_NOTES_PER_PAGE = 20
 
 
 class Input(BaseModel):
@@ -77,6 +80,23 @@ def register_workspace_routes(api, session_dependency, owner_dependency, project
         project_scope(db, project_id, actor)
         return [note_view(row) for row in db.scalars(select(WorkspaceNote).where(WorkspaceNote.project_id == project_id)
                                                         .order_by(WorkspaceNote.updated_at.desc(), WorkspaceNote.id))]
+
+    @api.get(prefix + "/pdf-notes")
+    def pdf_notes(project_id: str, actor: Owner, db: DB, offset: Annotated[int, Query(ge=0)] = 0):
+        project_scope(db, project_id, actor)
+        rows = db.execute(select(
+            Annotation.id, Annotation.body, Annotation.created_at, Passage.id.label("passage_id"),
+            Passage.page_number, Passage.excerpt, ParseRun.id.label("run_id"),
+            Document.id.label("document_id"), Document.publication_id.label("paper_id"), Document.filename,
+        ).select_from(Annotation).join(Passage, Passage.id == Annotation.passage_id)
+            .join(ParseRun, ParseRun.id == Passage.run_id).join(Document, Document.id == ParseRun.document_id)
+            .where(Document.project_id == project_id, Annotation.actor == actor,
+                   Document.rights_basis.in_(PROCESSING_RIGHTS), ParseRun.state.in_(READABLE_STATES))
+            .order_by(Annotation.created_at.desc(), Annotation.id).offset(offset).limit(PDF_NOTES_PER_PAGE + 1)
+        ).mappings().all()
+        return {"notes": [dict(row) for row in rows[:PDF_NOTES_PER_PAGE]],
+                "previous_offset": max(0, offset - PDF_NOTES_PER_PAGE) if offset else None,
+                "next_offset": offset + PDF_NOTES_PER_PAGE if len(rows) > PDF_NOTES_PER_PAGE else None}
 
     @api.post(prefix + "/notes", status_code=201)
     def create_note(project_id: str, data: NoteInput, actor: Owner, db: DB):

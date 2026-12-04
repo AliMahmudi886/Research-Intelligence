@@ -68,8 +68,9 @@ function readable(run?: Run) {
   return run?.state === "ready" || run?.state === "partial";
 }
 
-export default function DocumentReader({ project, paper, anchor, sourceRevision, publicationUrl, onSearch }: {
-  project: string; paper: string; anchor?: Anchor; sourceRevision: string; publicationUrl?: string; onSearch: () => void;
+export default function DocumentReader({ project, paper, anchor, sourceRevision, publicationUrl, onSearch, onOpenNotes }: {
+  project: string; paper: string; anchor?: Anchor; sourceRevision: string; publicationUrl?: string;
+  onSearch: () => void; onOpenNotes: () => void;
 }) {
   const [documents, setDocuments] = useState<Doc[] | null>(null);
   const [documentId, setDocumentId] = useState(anchor?.document || "");
@@ -190,12 +191,12 @@ export default function DocumentReader({ project, paper, anchor, sourceRevision,
     </div>}
     {document && run && readable(run) && <RunReader key={run.id} endpoint={endpoint + "/" + document.id + "/runs/" + run.id}
       anchor={anchor?.document === document.id && anchor.run === run.id ? anchor.passage : undefined}
-      base={{ project, paper, document: document.id, run: run.id }} sourceRevision={sourceRevision} />}
+      base={{ project, paper, document: document.id, run: run.id }} sourceRevision={sourceRevision} onOpenNotes={onOpenNotes} />}
   </section>;
 }
 
-function RunReader({ endpoint, anchor, base, sourceRevision }: {
-  endpoint: string; anchor?: string; base: Omit<Anchor, "passage">; sourceRevision: string;
+function RunReader({ endpoint, anchor, base, sourceRevision, onOpenNotes }: {
+  endpoint: string; anchor?: string; base: Omit<Anchor, "passage">; sourceRevision: string; onOpenNotes: () => void;
 }) {
   const [summaries, setSummaries] = useState<PageSummary[]>([]);
   const [number, setNumber] = useState(1);
@@ -208,6 +209,7 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
   const [searchError, setSearchError] = useState("");
   const [passageFilter, setPassageFilter] = useState("");
   const [annotationBusy, setAnnotationBusy] = useState(false);
+  const [savedNotePassage, setSavedNotePassage] = useState("");
   const passageRequest = useRef(0);
   const jumpToPassage = useRef<string>(null);
   const mark = useRef<HTMLSpanElement>(null);
@@ -221,7 +223,11 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
     Promise.all([fetchResult<PageSummary[]>(endpoint + "/pages"), source]).then(([pages, selected]) => {
       if (cancelled) return;
       setSummaries(pages);
-      if (selected && requestId === passageRequest.current) { setNumber(selected.page_number); setEvidence(selected); }
+      if (selected && requestId === passageRequest.current) {
+        setNumber(selected.page_number);
+        jumpToPassage.current = selected.id;
+        setEvidence(selected);
+      }
     }).catch(error => { if (!cancelled) setError(errorMessage(error)); });
     return () => { cancelled = true; };
   }, [endpoint, anchor]);
@@ -271,6 +277,7 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body }),
       });
       setEvidence(item => item?.id === passage.id ? { ...item, annotations: [...item.annotations, note] } : item);
+      setSavedNotePassage(passage.id);
       form.reset();
     } catch (error) { setError(errorMessage(error)); }
     finally { setAnnotationBusy(false); }
@@ -373,12 +380,14 @@ function RunReader({ endpoint, anchor, base, sourceRevision }: {
         {!!selected.annotations.length && <ul>
           {selected.annotations.map(note => <li key={note.id}>{note.body}</li>)}
         </ul>}
-        <details><summary>Add annotation</summary>
-          <form onSubmit={event => annotate(event, selected)}>
-            <label>Researcher annotation<textarea name="note" maxLength={4000} required /></label>
-            <button disabled={annotationBusy}>Save annotation</button>
+        <details><summary>Add PDF note</summary>
+          <form key={selected.id} onSubmit={event => annotate(event, selected)}>
+            <label>Note on this passage<textarea name="note" maxLength={4000} required /></label>
+            <button disabled={annotationBusy}>Save PDF note</button>
           </form>
         </details>
+        {savedNotePassage === selected.id && <p role="status">PDF note saved.</p>}
+        {!!selected.annotations.length && <button className="outline" type="button" onClick={onOpenNotes}>View PDF notes</button>}
       </div> : null}
       {!!current?.passages.length && <section className="page-passages" aria-label="Page passages">
         <h3>Page passages</h3>

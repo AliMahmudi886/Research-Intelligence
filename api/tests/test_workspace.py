@@ -49,6 +49,36 @@ class WorkspaceWorkflow(unittest.TestCase):
     def export(self, path, item):
         return self.client.get(path + "/markdown", params={"revision": item["revision"], "digest": item["digest"]})
 
+    def test_pdf_notes_keep_source_and_respect_project_and_document_access(self):
+        paper, run_id, anchors = self.paper(["Source passage for a research note."])
+        with main.Session(main.engine) as db:
+            document_id = db.get(ParseRun, run_id).document_id
+        passage_route = (f"/v1/projects/{self.project}/papers/{paper}/documents/{document_id}"
+                         f"/runs/{run_id}/passages/{anchors[0]}")
+        route = self.base + "/pdf-notes"
+        self.assertEqual(self.client.get(route).json()["notes"], [])
+        for index in range(21):
+            saved = self.post(passage_route + "/annotations", {"body": f"Research note {index}"})
+            self.assertEqual(saved.status_code, 201)
+        first = self.client.get(route).json()
+        self.assertEqual(len(first["notes"]), 20)
+        self.assertIsNone(first["previous_offset"])
+        second = self.client.get(route, params={"offset": first["next_offset"]}).json()
+        self.assertEqual(len(second["notes"]), 1)
+        self.assertEqual(second["previous_offset"], 0)
+        self.assertNotIn(second["notes"][0]["id"], {note["id"] for note in first["notes"]})
+        item = first["notes"][0]
+        self.assertEqual((item["paper_id"], item["run_id"], item["document_id"], item["passage_id"], item["page_number"]),
+                         (paper, run_id, document_id, anchors[0], 1))
+        self.assertEqual(item["excerpt"], self.client.get(passage_route).json()["excerpt"])
+        other = self.new_project()
+        self.assertEqual(self.client.get(route.replace(self.project, other)).json()["notes"], [])
+        with TestClient(main.app) as signed_out:
+            self.assertEqual(signed_out.get(route).status_code, 401)
+        with main.Session(main.engine) as db, db.begin():
+            db.get(Document, document_id).rights_basis = "revoked_fixture"
+        self.assertEqual(self.client.get(route).json()["notes"], [])
+
     def test_exact_approval_markdown_and_revision_conflict(self):
         paper, anchors, _ = self.reviewed_paper(number=91, failed=True)
         reference = {"paper_id": paper, "passage_id": anchors[2]}

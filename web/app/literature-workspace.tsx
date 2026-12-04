@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import type { Anchor } from "./document-reader";
 
 type Option = { id: string; label: string };
 type Note = { id: string; title: string; body: string; version: number };
@@ -16,6 +17,11 @@ type Draft = Summary & {
   history: { revision: number; digest: string; title: string; was_approved: boolean }[];
 };
 type Passage = { passage_id: string; page: number; excerpt: string };
+type PdfNote = {
+  id: string; body: string; excerpt: string; filename: string; page_number: number;
+  paper_id: string; document_id: string; run_id: string; passage_id: string;
+};
+type PdfNotesPage = { notes: PdfNote[]; previous_offset: number | null; next_offset: number | null };
 
 const messages: Record<string, string> = {
   draft_revision_conflict: "A newer draft revision exists. Reopen this draft.",
@@ -42,7 +48,9 @@ function sourceHref(project: string, source: Source) {
   });
 }
 
-export default function LiteratureWorkspace({ project, papers }: { project: string; papers: Option[] }) {
+export default function LiteratureWorkspace({ project, papers, visible, onOpenCitation }: {
+  project: string; papers: Option[]; visible: boolean; onOpenCitation: (anchor: Anchor) => void;
+}) {
   const endpoint = "/v1/projects/" + project + "/workspace";
   const [list, setList] = useState<Summary[]>([]);
   const [active, setActive] = useState<Draft>();
@@ -93,6 +101,8 @@ export default function LiteratureWorkspace({ project, papers }: { project: stri
   }
 
   return <>
+    <PdfNotes project={project} endpoint={endpoint + "/pdf-notes"} papers={papers}
+      visible={visible} onOpenCitation={onOpenCitation} />
     <ProjectNotes endpoint={endpoint + "/notes"} />
     <section className="panel comparison-panel literature-panel" aria-label="Literature review">
       <h2>Literature review</h2>
@@ -157,6 +167,57 @@ export default function LiteratureWorkspace({ project, papers }: { project: stri
       </details>
     </section>
   </>;
+}
+
+function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
+  project: string; endpoint: string; papers: Option[]; visible: boolean; onOpenCitation: (anchor: Anchor) => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [result, setResult] = useState<PdfNotesPage>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    setResult(undefined);
+    setError("");
+    send<PdfNotesPage>(endpoint + "?" + new URLSearchParams({ offset: String(offset) }))
+      .then(data => { if (active) setResult(data); })
+      .catch(error => { if (active) setError(error.message); });
+    return () => { active = false; };
+  }, [endpoint, offset, retry, visible]);
+
+  return <section className="panel literature-panel" aria-label="PDF notes">
+    <h2>PDF notes</h2>
+    {!result && !error && <p role="status">Loading PDF notes…</p>}
+    {error && <>
+      <p role="alert" className="message">{error}</p>
+      <button className="outline" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
+    </>}
+    {result && <>
+      {result.notes.length === 0 && <p>No PDF notes here. Select a passage in the reader to add a note.</p>}
+      {result.notes.length > 0 && <ul className="research-hits pdf-notes-list">{result.notes.map(note => {
+        const anchor = { project, paper: note.paper_id, document: note.document_id, run: note.run_id, passage: note.passage_id };
+        return <li key={note.id}>
+          <strong>{papers.find(paper => paper.id === note.paper_id)?.label || note.filename}</strong>
+          <blockquote>{note.excerpt}</blockquote>
+          <p className="pdf-note-body">{note.body}</p>
+          <a className="passage-link" href={"/?" + new URLSearchParams(anchor)} onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            onOpenCitation(anchor);
+          }}>Open highlight · page {note.page_number}</a>
+        </li>;
+      })}</ul>}
+      {(result.previous_offset !== null || result.next_offset !== null) && <div className="actions">
+        {result.previous_offset !== null && <button className="outline" type="button"
+          onClick={() => setOffset(result.previous_offset ?? 0)}>Newer PDF notes</button>}
+        {result.next_offset !== null && <button className="outline" type="button"
+          onClick={() => setOffset(result.next_offset ?? offset)}>Older PDF notes</button>}
+      </div>}
+    </>}
+  </section>;
 }
 
 function DraftForm({ endpoint, papers, existing, busy, submit }: {

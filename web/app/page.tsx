@@ -446,7 +446,8 @@ function Workspace({ project, saveProject, anchor }: {
         <Opportunities project={project.id} papers={activePapers} />
       </div>
       <div className="section-stack" hidden={!!reader || section !== "notes"}>
-        <LiteratureWorkspace project={project.id} papers={activePapers} />
+        <LiteratureWorkspace project={project.id} papers={activePapers} visible={!reader && section === "notes"}
+          onOpenCitation={citation => openReader(citation.paper, citation)} />
       </div>
       <div className="grid library-grid" hidden={!!reader || section !== "library"}>
       <section className="panel" aria-busy={busy}>
@@ -571,7 +572,7 @@ function Workspace({ project, saveProject, anchor }: {
       </div>
       {reader && <section className="reader-workspace">
         <button className="back-button outline" type="button" onClick={closeReader}>
-          <Glyph icon="back" /> Back to {section === "library" ? "paper library" : "evidence search"}
+          <Glyph icon="back" /> Back to {currentSection?.label.toLowerCase() || "evidence search"}
         </button>
         <header className="section-heading">
           <span className="section-icon"><Glyph icon="brand" /></span>
@@ -580,6 +581,7 @@ function Workspace({ project, saveProject, anchor }: {
         <DocumentReader key={reader.paper + (reader.anchor?.passage || "")} project={project.id} paper={reader.paper}
           anchor={reader.anchor} sourceRevision={JSON.stringify(currentPaper?.source_update_events || [])}
           publicationUrl={readerPublication}
+          onOpenNotes={() => navigate("notes")}
           onSearch={() => navigate("search")} />
       </section>}
     </div>
