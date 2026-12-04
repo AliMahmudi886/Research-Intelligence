@@ -45,3 +45,5 @@
 .pdf-find-results { list-style: none; max-height: 14rem; margin-bottom: 0; padding: .2rem; }
 .pdf-find-results strong { display: inline-block; margin-inline-end: .45rem; }
 .pdf-notes-list .pdf-note-body { white-space: pre-wrap; }
+.pdf-note-filters label { min-width: 0; }
+.pdf-note-filters select { width: 100%; }

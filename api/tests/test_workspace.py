@@ -60,6 +60,8 @@ class WorkspaceWorkflow(unittest.TestCase):
         for index in range(21):
             saved = self.post(passage_route + "/annotations", {"body": f"Research note {index}"})
             self.assertEqual(saved.status_code, 201)
+            if index == 0:
+                first_note_id = saved.json()["id"]
         first = self.client.get(route).json()
         self.assertEqual(len(first["notes"]), 20)
         self.assertIsNone(first["previous_offset"])
@@ -67,6 +69,8 @@ class WorkspaceWorkflow(unittest.TestCase):
         self.assertEqual(len(second["notes"]), 1)
         self.assertEqual(second["previous_offset"], 0)
         self.assertNotIn(second["notes"][0]["id"], {note["id"] for note in first["notes"]})
+        filtered = self.client.get(route, params={"q": "Research note 0"}).json()
+        self.assertEqual([note["id"] for note in filtered["notes"]], [first_note_id])
         item = first["notes"][0]
         self.assertEqual((item["paper_id"], item["run_id"], item["document_id"], item["passage_id"], item["page_number"]),
                          (paper, run_id, document_id, anchors[0], 1))
@@ -78,6 +82,31 @@ class WorkspaceWorkflow(unittest.TestCase):
         with main.Session(main.engine) as db, db.begin():
             db.get(Document, document_id).rights_basis = "revoked_fixture"
         self.assertEqual(self.client.get(route).json()["notes"], [])
+
+    def test_pdf_note_search_combines_text_and_source_filters(self):
+        def annotate(title, excerpt, body):
+            paper, run_id, anchors = self.paper([excerpt], title=title)
+            with main.Session(main.engine) as db:
+                document_id = db.get(ParseRun, run_id).document_id
+            endpoint = (f"/v1/projects/{self.project}/papers/{paper}/documents/{document_id}"
+                        f"/runs/{run_id}/passages/{anchors[0]}/annotations")
+            self.assertEqual(self.post(endpoint, {"body": body}).status_code, 201)
+            return paper
+
+        first = annotate("First source", "Variance was measured.", "Discuss the 25% threshold.")
+        second = annotate("Second source", "Variance was estimated.", "Discuss the 250 threshold.")
+        route = self.base + "/pdf-notes"
+
+        def papers(**params):
+            response = self.client.get(route, params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            return {row["paper_id"] for row in response.json()["notes"]}
+
+        self.assertEqual(papers(q="  VARIANCE  "), {first, second})
+        self.assertEqual(papers(q="variance", paper_id=second), {second})
+        self.assertEqual(papers(q="25%"), {first})
+        self.assertEqual(papers(q="25%", paper_id=second), set())
+        self.assertEqual(self.client.get(route, params={"q": "x" * 221}).status_code, 422)
 
     def test_exact_approval_markdown_and_revision_conflict(self):
         paper, anchors, _ = self.reviewed_paper(number=91, failed=True)

@@ -375,8 +375,8 @@ function Workspace({ project, saveProject, anchor }: {
     (!queryInLibrary || title(paper.fields).toLocaleLowerCase().includes(queryInLibrary) || paper.doi?.toLowerCase().includes(queryInLibrary)))
     .sort((a, b) => Number(b.bookmarked) - Number(a.bookmarked));
 
-  const activePapers = (papers || []).filter(paper => paper.screening !== "excluded")
-    .map(paper => ({ id: paper.id, label: title(paper.fields) }));
+  const libraryPapers = (papers || []).map(paper => ({ id: paper.id, label: title(paper.fields), screening: paper.screening }));
+  const activePapers = libraryPapers.filter(paper => paper.screening !== "excluded");
   const currentPaper = papers?.find(paper => paper.id === reader?.paper);
   const readerPublication = currentPaper?.doi
     ? "https://doi.org/" + currentPaper.doi.split("/").map(encodeURIComponent).join("/")
@@ -446,7 +446,7 @@ function Workspace({ project, saveProject, anchor }: {
         <Opportunities project={project.id} papers={activePapers} />
       </div>
       <div className="section-stack" hidden={!!reader || section !== "notes"}>
-        <LiteratureWorkspace project={project.id} papers={activePapers} visible={!reader && section === "notes"}
+        <LiteratureWorkspace project={project.id} papers={activePapers} libraryPapers={libraryPapers} visible={!reader && section === "notes"}
           onOpenCitation={citation => openReader(citation.paper, citation)} />
       </div>
       <div className="grid library-grid" hidden={!!reader || section !== "library"}>

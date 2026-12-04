@@ -5,7 +5,7 @@ import hashlib
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from .comparison import current_snapshots
@@ -82,18 +82,25 @@ def register_workspace_routes(api, session_dependency, owner_dependency, project
                                                         .order_by(WorkspaceNote.updated_at.desc(), WorkspaceNote.id))]
 
     @api.get(prefix + "/pdf-notes")
-    def pdf_notes(project_id: str, actor: Owner, db: DB, offset: Annotated[int, Query(ge=0)] = 0):
+    def pdf_notes(project_id: str, actor: Owner, db: DB, offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+                  q: Annotated[str, Query(max_length=220)] = "", paper_id: PassageId | None = None):
         project_scope(db, project_id, actor)
-        rows = db.execute(select(
+        query = (select(
             Annotation.id, Annotation.body, Annotation.created_at, Passage.id.label("passage_id"),
             Passage.page_number, Passage.excerpt, ParseRun.id.label("run_id"),
             Document.id.label("document_id"), Document.publication_id.label("paper_id"), Document.filename,
         ).select_from(Annotation).join(Passage, Passage.id == Annotation.passage_id)
             .join(ParseRun, ParseRun.id == Passage.run_id).join(Document, Document.id == ParseRun.document_id)
             .where(Document.project_id == project_id, Annotation.actor == actor,
-                   Document.rights_basis.in_(PROCESSING_RIGHTS), ParseRun.state.in_(READABLE_STATES))
-            .order_by(Annotation.created_at.desc(), Annotation.id).offset(offset).limit(PDF_NOTES_PER_PAGE + 1)
-        ).mappings().all()
+                   Document.rights_basis.in_(PROCESSING_RIGHTS), ParseRun.state.in_(READABLE_STATES)))
+        phrase = q.strip()
+        if phrase:
+            query = query.where(or_(Annotation.body.icontains(phrase, autoescape=True),
+                                    Passage.excerpt.icontains(phrase, autoescape=True)))
+        if paper_id:
+            query = query.where(Document.publication_id == paper_id)
+        rows = db.execute(query.order_by(Annotation.created_at.desc(), Annotation.id)
+                          .offset(offset).limit(PDF_NOTES_PER_PAGE + 1)).mappings().all()
         return {"notes": [dict(row) for row in rows[:PDF_NOTES_PER_PAGE]],
                 "previous_offset": max(0, offset - PDF_NOTES_PER_PAGE) if offset else None,
                 "next_offset": offset + PDF_NOTES_PER_PAGE if len(rows) > PDF_NOTES_PER_PAGE else None}

@@ -22,6 +22,7 @@ type PdfNote = {
   paper_id: string; document_id: string; run_id: string; passage_id: string;
 };
 type PdfNotesPage = { notes: PdfNote[]; previous_offset: number | null; next_offset: number | null };
+const emptyNoteFilters = { q: "", paper: "" };
 
 const messages: Record<string, string> = {
   draft_revision_conflict: "A newer draft revision exists. Reopen this draft.",
@@ -48,8 +49,8 @@ function sourceHref(project: string, source: Source) {
   });
 }
 
-export default function LiteratureWorkspace({ project, papers, visible, onOpenCitation }: {
-  project: string; papers: Option[]; visible: boolean; onOpenCitation: (anchor: Anchor) => void;
+export default function LiteratureWorkspace({ project, papers, libraryPapers, visible, onOpenCitation }: {
+  project: string; papers: Option[]; libraryPapers: Option[]; visible: boolean; onOpenCitation: (anchor: Anchor) => void;
 }) {
   const endpoint = "/v1/projects/" + project + "/workspace";
   const [list, setList] = useState<Summary[]>([]);
@@ -101,7 +102,7 @@ export default function LiteratureWorkspace({ project, papers, visible, onOpenCi
   }
 
   return <>
-    <PdfNotes project={project} endpoint={endpoint + "/pdf-notes"} papers={papers}
+    <PdfNotes project={project} endpoint={endpoint + "/pdf-notes"} papers={libraryPapers}
       visible={visible} onOpenCitation={onOpenCitation} />
     <ProjectNotes endpoint={endpoint + "/notes"} />
     <section className="panel comparison-panel literature-panel" aria-label="Literature review">
@@ -176,27 +177,53 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
   const [result, setResult] = useState<PdfNotesPage>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [formFilters, setFormFilters] = useState(emptyNoteFilters);
+  const [filters, setFilters] = useState(emptyNoteFilters);
+  const filtered = !!(filters.q || filters.paper);
 
   useEffect(() => {
     if (!visible) return;
     let active = true;
     setResult(undefined);
     setError("");
-    send<PdfNotesPage>(endpoint + "?" + new URLSearchParams({ offset: String(offset) }))
+    const params = new URLSearchParams({ offset: String(offset) });
+    if (filters.q) params.set("q", filters.q);
+    if (filters.paper) params.set("paper_id", filters.paper);
+    send<PdfNotesPage>(endpoint + "?" + params)
       .then(data => { if (active) setResult(data); })
       .catch(error => { if (active) setError(error.message); });
     return () => { active = false; };
-  }, [endpoint, offset, retry, visible]);
+  }, [endpoint, filters, offset, retry, visible]);
 
   return <section className="panel literature-panel" aria-label="PDF notes">
     <h2>PDF notes</h2>
+    <form className="pdf-find-form pdf-note-filters" onSubmit={event => {
+      event.preventDefault();
+      setOffset(0);
+      setFilters({ ...formFilters, q: formFilters.q.trim() });
+    }}>
+      <label>Search notes and quoted text<input type="search" value={formFilters.q} maxLength={220}
+        onChange={event => setFormFilters({ ...formFilters, q: event.target.value })} /></label>
+      <label>Paper<select value={formFilters.paper}
+        onChange={event => setFormFilters({ ...formFilters, paper: event.target.value })}>
+        <option value="">All papers</option>
+        {papers.map(paper => <option key={paper.id} value={paper.id}>{paper.label}</option>)}
+      </select></label>
+      <button>Search PDF notes</button>
+      {(filtered || formFilters.q || formFilters.paper) && <button className="outline" type="button" onClick={() => {
+        setFormFilters(emptyNoteFilters);
+        setFilters(emptyNoteFilters);
+        setOffset(0);
+      }}>Clear filters</button>}
+    </form>
     {!result && !error && <p role="status">Loading PDF notes…</p>}
     {error && <>
       <p role="alert" className="message">{error}</p>
       <button className="outline" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button>
     </>}
     {result && <>
-      {result.notes.length === 0 && <p>No PDF notes here. Select a passage in the reader to add a note.</p>}
+      {filtered && <p role="status">{result.notes.length ? "Showing matching PDF notes." : "No PDF notes match these filters."}</p>}
+      {!filtered && result.notes.length === 0 && <p>No PDF notes here. Select a passage in the reader to add a note.</p>}
       {result.notes.length > 0 && <ul className="research-hits pdf-notes-list">{result.notes.map(note => {
         const anchor = { project, paper: note.paper_id, document: note.document_id, run: note.run_id, passage: note.passage_id };
         return <li key={note.id}>
