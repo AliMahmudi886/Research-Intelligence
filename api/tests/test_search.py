@@ -4,6 +4,7 @@ import math
 import os
 import statistics
 import unittest
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -11,7 +12,7 @@ from sqlalchemy import select, text
 
 from research import main
 from research.document_models import Document, Page, ParseRun, Passage
-from research.models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList
+from research.models import LibraryItem, ListItem, Observation, Project, Publication, ReadingList, utc_now
 
 
 class SearchWorkflow(unittest.TestCase):
@@ -68,8 +69,13 @@ class SearchWorkflow(unittest.TestCase):
             return publication.id, run, anchors
 
     def add_run(self, db, document, lines, quality="text", corrupt=False, run_state=None):
+        previous = db.scalar(select(ParseRun.created_at).where(ParseRun.document_id == document)
+                             .order_by(ParseRun.created_at.desc()).limit(1))
+        created_at = utc_now()
+        if previous is not None:
+            created_at = max(created_at, previous + timedelta(microseconds=1))
         run = ParseRun(document_id=document, parser="fixture-v1",
-                       state=run_state or ("partial" if quality != "text" else "ready"))
+                       state=run_state or ("partial" if quality != "text" else "ready"), created_at=created_at)
         db.add(run)
         db.flush()
         if not lines:

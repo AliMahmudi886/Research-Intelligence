@@ -1,6 +1,7 @@
 import os
 import statistics
 import unittest
+from datetime import timedelta
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ import test_search
 from research import main
 from research.comparison import DIMENSIONS
 from research.document_models import Document, ParseRun
-from research.models import Observation, Publication
+from research.models import Observation, Publication, utc_now
 from research.sources import normalize_crossref
 
 
@@ -76,8 +77,9 @@ class ComparisonWorkflow(unittest.TestCase):
         with main.Session(main.engine) as db, db.begin():
             old = db.scalar(select(Observation).where(Observation.publication_id == paper_id)
                             .order_by(Observation.checked_at.desc(), Observation.id).limit(1))
+            checked_at = max(utc_now(), old.checked_at + timedelta(microseconds=1))
             db.add(Observation(publication_id=paper_id, provider=old.provider, provider_id=old.provider_id,
-                               digest=uuid4().hex, fields={**old.fields, **data}))
+                               digest=uuid4().hex, fields={**old.fields, **data}, checked_at=checked_at))
 
     def test_comparable_pair_revision_and_reviewed_contradiction(self):
         first, a, route = self.reviewed_paper(number=91, failed=True)
