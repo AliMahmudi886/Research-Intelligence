@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import type { Anchor } from "./document-reader";
 
 type Option = { id: string; label: string };
@@ -64,6 +64,8 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
   const [list, setList] = useState<Summary[]>([]);
   const [active, setActive] = useState<Draft>();
   const [create, setCreate] = useState(false);
+  const [draftSeed, setDraftSeed] = useState<Content>();
+  const [seedError, setSeedError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -72,6 +74,26 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
       .catch(error => { if (!cancelled) setError(error.message); });
     return () => { cancelled = true; };
   }, [endpoint]);
+
+  async function draftFromNote(note: PdfNote) {
+    if (busy || create) return;
+    setBusy(true);
+    setSeedError("");
+    setError("");
+    try {
+      const source = await send<{ bibliography: Source["bibliography"]; passages: Passage[] }>(
+        endpoint + "/citation-options?" + new URLSearchParams({ paper_id: note.paper_id }),
+      );
+      const reviewed = source.passages.find(passage => passage.passage_id === note.passage_id);
+      setDraftSeed({
+        title: Array.from(source.bibliography.title).slice(0, 160).join(""),
+        body: note.body,
+        citations: [{ paper_id: note.paper_id, passage_id: reviewed?.passage_id ?? null }],
+      });
+      setCreate(true);
+    } catch (problem) { setSeedError((problem as Error).message); }
+    finally { setBusy(false); }
+  }
 
   async function action(path: string, data?: object) {
     setBusy(true);
@@ -111,12 +133,13 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
 
   return <>
     <PdfNotes project={project} endpoint={endpoint + "/pdf-notes"} papers={libraryPapers}
-      visible={visible} onOpenCitation={onOpenCitation} />
+      visible={visible} onOpenCitation={onOpenCitation} onDraftFromNote={draftFromNote}
+      draftUnavailable={busy || create} draftError={seedError} />
     <ProjectNotes endpoint={endpoint + "/notes"} />
     <section className="panel comparison-panel literature-panel" aria-label="Literature review">
       <h2>Literature review</h2>
       <div className="actions">
-        {list.length > 0 && <label>Draft<select aria-label="Literature draft" value={active?.id || ""} disabled={busy}
+        {list.length > 0 && <label>Draft<select aria-label="Literature draft" value={active?.id || ""} disabled={busy || create}
           onChange={event => {
             if (event.target.value) void action("/" + event.target.value);
             else setActive(undefined);
@@ -125,12 +148,12 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
           {list.map(row => <option key={row.id} value={row.id}>{row.title} · revision {row.revision}</option>)}
         </select></label>}
         <button type="button" className="outline" aria-expanded={create} disabled={busy}
-          onClick={() => setCreate(!create)}>{create ? "Close new draft" : "New literature draft"}</button>
+          onClick={() => { setDraftSeed(undefined); setCreate(!create); }}>{create ? "Close new draft" : "New literature draft"}</button>
         <button type="button" className="outline" disabled={busy || !papers.length}
           onClick={() => download("/bibliography", "project-library.bib")}>Download library BibTeX</button>
       </div>
       {error && <p role="alert" className="message">{error}</p>}
-      {create && <DraftForm endpoint={endpoint} papers={papers} busy={busy} submit={data => action("", data)} />}
+      {create && <DraftForm endpoint={endpoint} papers={papers} initial={draftSeed} busy={busy} submit={data => action("", data)} />}
       {active && <div className="literature-current">
         <h3>{active.content.title}</h3>
         <p>Revision {active.revision} · {active.approved ? "Approved" : "Unapproved"}</p>
@@ -178,8 +201,9 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
   </>;
 }
 
-function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
+function PdfNotes({ project, endpoint, papers, visible, onOpenCitation, onDraftFromNote, draftUnavailable, draftError }: {
   project: string; endpoint: string; papers: Option[]; visible: boolean; onOpenCitation: (anchor: Anchor) => void;
+  onDraftFromNote: (note: PdfNote) => Promise<void>; draftUnavailable: boolean; draftError: string;
 }) {
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState<PdfNotesPage>();
@@ -249,6 +273,7 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
       }}>Clear filters</button>}
     </form>
     {editStatus && <p role="status">{editStatus}</p>}
+    {draftError && <p role="alert" className="message">{draftError}</p>}
     {!result && !error && <p role="status">Loading PDF notes…</p>}
     {error && <>
       <p role="alert" className="message">{error}</p>
@@ -288,6 +313,8 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
                 setEditStatus("");
                 setEditing(note.id);
               }}>Edit PDF note</button>
+              <button className="outline" type="button" disabled={draftUnavailable || !!editing}
+                onClick={() => void onDraftFromNote(note)}>Start draft from note</button>
             </div>
           </>}
         </li>;
@@ -302,15 +329,20 @@ function PdfNotes({ project, endpoint, papers, visible, onOpenCitation }: {
   </section>;
 }
 
-function DraftForm({ endpoint, papers, existing, busy, submit }: {
-  endpoint: string; papers: Option[]; existing?: Draft; busy: boolean; submit: (data: object) => void;
+function DraftForm({ endpoint, papers, existing, initial, busy, submit }: {
+  endpoint: string; papers: Option[]; existing?: Draft; initial?: Content; busy: boolean; submit: (data: object) => void;
 }) {
   const [paper, setPaper] = useState("");
   const [passage, setPassage] = useState("");
   const [options, setOptions] = useState<Passage[]>([]);
   const [allowed, setAllowed] = useState(false);
-  const [citations, setCitations] = useState(existing?.content.citations || []);
+  const content = existing?.content ?? initial;
+  const [citations, setCitations] = useState(content?.citations || []);
   const [error, setError] = useState("");
+  const titleField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (initial) titleField.current?.focus();
+  }, [initial]);
   useEffect(() => {
     let cancelled = false;
     setOptions([]); setPassage(""); setAllowed(false); setError("");
@@ -325,8 +357,8 @@ function DraftForm({ endpoint, papers, existing, busy, submit }: {
     const fields = new FormData(event.currentTarget);
     submit({ title: fields.get("title"), body: fields.get("body"), expected_revision: existing?.revision || 0, citations });
   }}>
-    <label>Draft title<input aria-label="Draft title" name="title" maxLength={160} defaultValue={existing?.content.title} required /></label>
-    <label>Draft text<textarea aria-label="Draft text" name="body" maxLength={24000} defaultValue={existing?.content.body} required /></label>
+    <label>Draft title<input ref={titleField} aria-label="Draft title" name="title" maxLength={160} defaultValue={content?.title} required /></label>
+    <label>Draft text<textarea aria-label="Draft text" name="body" maxLength={24000} defaultValue={content?.body} required /></label>
     <fieldset><legend>Citations</legend>
       <label>Citation paper<select aria-label="Citation paper" value={paper} onChange={event => setPaper(event.target.value)}>
         <option value="">Choose a paper</option>
@@ -344,7 +376,7 @@ function DraftForm({ endpoint, papers, existing, busy, submit }: {
       }}>Attach citation</button>
       <ol>{citations.map((row, index) => <li key={row.paper_id + row.passage_id}>
         {papers.find(paper => paper.id === row.paper_id)?.label || "Stored publication"}
-        {row.passage_id && " · Reviewed passage"}{" "}
+        {row.passage_id ? " · Reviewed passage" : " · Publication metadata"}{" "}
         <button className="outline" type="button" onClick={() => setCitations(citations.filter((_, n) => n !== index))}>
           Remove citation
         </button>
