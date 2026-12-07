@@ -3,3 +3,6 @@
 .literature-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem; background: var(--page); }
 .review-digest, .literature-panel li { overflow-wrap: anywhere; }
 .literature-panel .actions > label { min-width: 0; }
+.revision-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem; }
+.revision-columns section { min-width: 0; overflow-wrap: anywhere; }
+.revision-columns :is(h4, h5) { margin: .55rem 0; }

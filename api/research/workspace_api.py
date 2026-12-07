@@ -268,6 +268,14 @@ def register_workspace_routes(api, session_dependency, owner_dependency, project
         draft = resolve_draft(db, project_id, draft_id, actor)
         return revision_view(db, draft)
 
+    @api.get(prefix + "/drafts/{draft_id}/revisions/{number}")
+    def read_draft_revision(project_id: str, draft_id: PassageId, number: int, actor: Owner, db: DB):
+        draft = resolve_draft(db, project_id, draft_id, actor)
+        revision = db.get(DraftRevision, (draft.id, number))
+        if revision is None:
+            raise HTTPException(404, "draft_revision_missing")
+        return {"revision": revision.number, "content": revision.content}
+
     @api.post(prefix + "/drafts/{draft_id}/revisions", status_code=201)
     def edit_draft(project_id: str, draft_id: PassageId, data: DraftInput, actor: Owner, db: DB):
         draft = resolve_draft(db, project_id, draft_id, actor, writing=True)

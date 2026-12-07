@@ -166,6 +166,11 @@ class WorkspaceWorkflow(unittest.TestCase):
         self.assertEqual(self.export(path, row).status_code, 409)
         self.assertEqual(self.export(path, latest).json()["detail"], "draft_approval_required")
         self.assertTrue(latest["history"][-1]["was_approved"])
+        historical = self.client.get(path + "/revisions/1")
+        self.assertEqual(historical.json(), {"revision": 1, "content": row["content"]})
+        self.assertEqual(self.client.get(path + "/revisions/999").status_code, 404)
+        other = self.new_project()
+        self.assertEqual(self.client.get(path.replace(self.project, other) + "/revisions/1").status_code, 404)
 
     def test_changes_to_rights_and_source_invalidate_exports(self):
         paper, anchors, _ = self.reviewed_paper(number=91, failed=True)

@@ -33,6 +33,7 @@ function noteFiltersQuery(filters: typeof emptyNoteFilters) {
 
 const messages: Record<string, string> = {
   draft_revision_conflict: "A newer draft revision exists. Reopen this draft.",
+  draft_revision_missing: "This saved revision is unavailable.",
   draft_sources_changed: "Sources changed. Save a new revision and review it.",
   draft_approval_required: "Approve this saved revision before downloading.",
   citation_unavailable: "A citation is outside this project, unavailable, or superseded.",
@@ -188,10 +189,7 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
           <DraftForm key={active.digest} endpoint={endpoint} papers={papers} busy={busy}
             existing={active} submit={data => action("/" + active.id + "/revisions", data)} />
         </details>
-        <details><summary>Revision history</summary>
-          <ol>{active.history.map(row => <li key={row.revision}>Revision {row.revision} · {row.title}
-            {row.was_approved && " · Approval recorded"}</li>)}</ol>
-        </details>
+        <RevisionHistory key={active.digest} draft={active} endpoint={endpoint} papers={libraryPapers} />
       </div>}
       <details>
         <summary>Workspace and export settings</summary>
@@ -199,6 +197,59 @@ export default function LiteratureWorkspace({ project, papers, libraryPapers, vi
       </details>
     </section>
   </>;
+}
+
+function RevisionHistory({ draft, endpoint, papers }: { draft: Draft; endpoint: string; papers: Option[] }) {
+  const [picked, setPicked] = useState("");
+  const [previous, setPrevious] = useState<{ revision: number; content: Content }>();
+  const [error, setError] = useState("");
+  const earlier = draft.history.filter(row => row.revision < draft.revision);
+
+  useEffect(() => {
+    if (!picked) return;
+    let active = true;
+    send<{ revision: number; content: Content }>(`${endpoint}/drafts/${draft.id}/revisions/${picked}`)
+      .then(row => { if (active) setPrevious(row); })
+      .catch(problem => { if (active) setError(problem.message); });
+    return () => { active = false; };
+  }, [draft.id, endpoint, picked]);
+
+  function changes(from: Citation[], to: Citation[]) {
+    return to.filter(item => !from.some(other => other.paper_id === item.paper_id && other.passage_id === item.passage_id));
+  }
+
+  const added = previous ? changes(previous.content.citations, draft.content.citations) : [];
+  const removed = previous ? changes(draft.content.citations, previous.content.citations) : [];
+
+  return <details><summary>Revision history</summary>
+    {earlier.length ? <label>Compare with earlier revision<select value={picked} onChange={event => {
+      setPrevious(undefined);
+      setError("");
+      setPicked(event.target.value);
+    }}>
+      <option value="">Choose a revision</option>
+      {earlier.map(row => <option key={row.revision} value={row.revision}>
+        Revision {row.revision} · {row.title}{row.was_approved && " · Approval recorded"}
+      </option>)}
+    </select></label> : <p>This draft has one saved revision.</p>}
+    {picked && !previous && !error && <p role="status">Loading saved revision…</p>}
+    {error && <p role="alert" className="message">{error}</p>}
+    {previous && <div className="revision-comparison" aria-label="Saved revision comparison">
+      <div className="revision-columns">
+        {[previous, draft].map(({ revision, content }) => <section key={revision} aria-label={`Revision ${revision}`}>
+          <h4>Revision {revision} · {revision === draft.revision ? "Current" : "Earlier"}</h4>
+          <h5>{content.title}</h5>
+          <div className="literature-preview">{content.body}</div>
+        </section>)}
+      </div>
+      <h4>Citation changes</h4>
+      {added.length || removed.length ? <ul>{([["Added", added], ["Removed", removed]] as const).flatMap(([label, rows]) =>
+        rows.map(row => <li key={`${label}:${row.paper_id}:${row.passage_id}`}>
+          <strong>{label}</strong> · {papers.find(paper => paper.id === row.paper_id)?.label || "Stored publication"}
+          {row.passage_id ? " · Reviewed passage" : " · Publication metadata"}
+        </li>))}</ul> : <p>No citation changes.</p>}
+    </div>}
+  </details>;
 }
 
 function PdfNotes({ project, endpoint, papers, visible, onOpenCitation, onDraftFromNote, draftUnavailable, draftError }: {
